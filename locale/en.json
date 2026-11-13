@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SQLite tools",
+    "description": "Inspect, query, and modify SQLite databases confined to the workspace sandbox."
+  }
+}

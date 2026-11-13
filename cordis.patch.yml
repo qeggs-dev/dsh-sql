@@ -1,0 +1,22 @@
+- insert:
+    - id: sqlite
+      name: '@local/dsh-sqlite'
+      config:
+        # Database files, relative to the session workspace. Each name becomes a
+        # `database` argument the tools accept; "main" is the default.
+        databases:
+          main: sqlite/agent.db
+        defaultDatabase: main
+        # Result budgets: a query stops at either limit and reports truncated.
+        maxRows: 200
+        maxBytes: 262144
+        # Schema listing budget (objects per call).
+        maxTables: 40
+        # SQLite busy timeout, so a locked file fails instead of hanging.
+        busyTimeoutMs: 5000
+        # Create the database file (and its directory) on first write.
+        createIfMissing: true
+        # Databases opened read-only reject every write.
+        readOnly: false
+        # Escape hatch: accept database paths outside the sandbox. Keep false.
+        allowOutsideWorkspace: false

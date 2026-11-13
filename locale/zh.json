@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SQLite 数据库",
+    "description": "在工作区沙箱内检查、查询与修改 SQLite 数据库。"
+  }
+}
