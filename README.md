@@ -10,10 +10,11 @@
 | `sqlite_query` | 执行**一条**查询（SELECT / WITH / EXPLAIN / PRAGMA），返回列名与行（JSON），受行数与字节上限约束 |
 | `sqlite_exec` | 执行写语句或脚本（DDL / DML / PRAGMA / 多条语句），返回 `changes` 与 `lastInsertRowid`；出错回滚未提交事务 |
 | `sqlite_schema` | 读取结构：表与视图、列（类型/非空/默认值/主键）、外键、索引、触发器 |
-| `sqlite_admin` | `vacuum` / `analyze` / `optimize` / `integrity_check` / `quick_check` / `wal_checkpoint` / `backup` |
+| `sqlite_admin` | `vacuum` / `analyze` / `optimize` / `integrity_check` / `quick_check` / `foreign_key_check` / `wal_checkpoint` / `backup` |
+| `sqlite_script` | 文件级操作：`apply` 应用 .sql 脚本（schema / 迁移 / dump）、`dump` 导出 .sql、`export` 查询结果写 CSV/JSON、`import` JSON 数组写入表 |
 | `sqlite_lifespan_control` | `op: "create"` 新建并打开（`path`）；`op: "open"` 打开**已存在**的库（`path`）；`op: "close"` 按资源 ID 关闭 |
 
-所有工具都接受可选的 **`description`**：一行说明「哪个文件 + 为什么」，例如 `MEMORY.db - 添加 reason 列`。它会被 UI 的调用行直接显示——客户端 `dsh-client-ui-tool` 的 `toolRowModel` 对未知工具优先读 `description`（否则退回第一个字符串参数，**不读 `presentCall`**），所以这一行现在能同时看到文件名与原因；结果末尾也会回显 `reason: …`。上限 500 字符，非字符串直接拒绝；没有别名参数，`reason` 已不再被接受。
+所有工具都**要求** **`description`**（schema 里 `required`，运行时缺失或空白直接报错）：一行说明「哪个文件 + 为什么」，例如 `MEMORY.db - 添加 reason 列`。它会被 UI 的调用行直接显示——客户端 `dsh-client-ui-tool` 的 `toolRowModel` 对未知工具优先读 `description`（否则退回第一个字符串参数，**不读 `presentCall`**），所以这一行能同时看到文件名与原因；结果末尾也会回显 `reason: …`。上限 500 字符，非字符串直接拒绝；没有别名参数，`reason` 已不再被接受。
 
 `database` 参数取配置里的库名，省略时用 `defaultDatabase`。每个工具也可以改用 `path` 直接指定一个数据库文件（相对会话目录或绝对路径），不必先写进配置：
 
@@ -72,6 +73,31 @@
 | `allowOutsideWorkspace` | false | 逃生舱：允许工作区外的数据库路径；默认关闭 |
 
 路径规则：相对路径按**调用方 Session 的工作目录**解析（回落到沙箱配置的 workspaceRoot）；绝对路径必须落在会话目录（或沙箱附加可写根）内，并用最深的已存在祖先做 realpath 校验，防止符号链接/目录联接逃逸。`:memory:` 始终允许，且**按 Session 隔离**。含 `:` 的相对路径一律拒绝（既挡 `file:` URI，也挡 Windows 的 NTFS 备用数据流 `base.txt:hidden.db`）。
+
+## 文件级操作（sqlite_script）
+
+所有文件路径同样受沙箱约束（相对会话目录或绝对路径，`:memory:` 不行），读文件上限 8 MiB、写文件上限 32 MiB：
+
+```jsonc
+// 应用 schema / 迁移 / 之前 dump 出来的 .sql（默认单事务，脚本自管事务时不包裹）
+{ "op": "apply",  "file": "db/schema.sql", "path": "data/app.db" }
+
+// 导出结构 / 数据 / 两者；include 默认 schema
+{ "op": "dump",   "path": "data/app.db", "file": "backup/app.sql", "include": "all" }
+
+// 查询结果写 CSV 或 JSON（格式默认按扩展名，.json → json，其它 → csv）
+{ "op": "export", "path": "data/app.db", "file": "out/users.csv",
+  "sql": "SELECT id, name FROM user ORDER BY id", "maxRows": 50000 }
+
+// JSON 数组按对象键插入已存在的表（一个事务；遇错整段回滚）
+{ "op": "import", "path": "data/app.db", "file": "in/users.json", "table": "user" }
+```
+
+- `apply` 与 `sqlite_exec` 用同一套规则：`ATTACH` / `VACUUM INTO` / `writable_schema` / `PRAGMA foreign_keys=` 等一律拒绝。
+- `dump` 生成的文件头带 `PRAGMA defer_foreign_keys=ON` + `BEGIN`，所以可以原样 `apply` 到新库（外键检查推迟到提交）；虚拟表不导出数据行。
+- `export` 的 BLOB 在 CSV 里写 base64、在 JSON 里写 `{ "$blob", "$bytes", "$truncated" }`；重复列名按 `a`/`a_2` 处理。
+- `import` 支持嵌套值（对象/数组按 JSON 文本写入）、布尔转 0/1；行数上限默认 100000，可用 `maxRows` 调整。
+- `foreign_key_check` 是新增的 `sqlite_admin` 操作：无违规时 `ok: true`，有违规时返回 `table / rowid / parent / fkid`。
 
 ## 语义约定
 

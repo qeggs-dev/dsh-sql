@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-sqlite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "SQLite tools for the agent: inspect, query, and modify databases confined to the workspace sandbox.",

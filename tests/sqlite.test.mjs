@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -86,7 +86,11 @@ function harness(t, options = {}) {
     call(name, args = {}, exec = {}) {
       const definition = registered.get(name)
       assert.ok(definition, `tool ${name} is registered`)
-      return definition.execute(args, { signal: new AbortController().signal, ...exec })
+      // `description` is required now; tests that check the failure call the
+      // wrapped definition directly instead of going through this helper.
+      const withSummary =
+        args.description === undefined ? { ...args, description: 'test call' } : args
+      return definition.execute(withSummary, { signal: new AbortController().signal, ...exec })
     },
     dispose() {
       for (const disposer of disposers.reverse()) if (typeof disposer === 'function') disposer()
@@ -342,12 +346,13 @@ test('every tool renders its result without touching the arguments', async (t) =
   const h = harness(t)
   await h.call('sqlite_exec', { sql: 'CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT)' })
   const calls = [
-    ['sqlite_status', {}],
-    ['sqlite_exec', { sql: "INSERT INTO t (b) VALUES ('x')" }],
-    ['sqlite_query', { sql: 'SELECT * FROM t' }],
-    ['sqlite_schema', { table: 't' }],
-    ['sqlite_admin', { op: 'integrity_check' }],
-    ['sqlite_lifespan_control', { op: 'open', path: ':memory:' }],
+    ['sqlite_status', { description: 'render status' }],
+    ['sqlite_exec', { sql: "INSERT INTO t (b) VALUES ('x')", description: 'render exec' }],
+    ['sqlite_query', { sql: 'SELECT * FROM t', description: 'render query' }],
+    ['sqlite_schema', { table: 't', description: 'render schema' }],
+    ['sqlite_admin', { op: 'integrity_check', description: 'render admin' }],
+    ['sqlite_lifespan_control', { op: 'open', path: ':memory:', description: 'render lifespan' }],
+    ['sqlite_script', { op: 'dump', path: ':memory:', file: 'render-dump.sql', description: 'render script' }],
   ]
   for (const [name, args] of calls) {
     const definition = h.tools.get(name)
@@ -757,6 +762,7 @@ test('every tool accepts a description and echoes it in the result', async (t) =
     'sqlite_exec',
     'sqlite_schema',
     'sqlite_admin',
+    'sqlite_script',
     'sqlite_lifespan_control',
   ]
   for (const name of names) {
@@ -820,9 +826,202 @@ test('tools present a call card with the file and the summary', async (t) => {
   assert.match(long.title, /…$/)
 })
 
+test('every tool requires a description', async (t) => {
+  const h = harness(t)
+  const names = [
+    'sqlite_status',
+    'sqlite_query',
+    'sqlite_exec',
+    'sqlite_schema',
+    'sqlite_admin',
+    'sqlite_script',
+    'sqlite_lifespan_control',
+  ]
+  for (const name of names) {
+    const definition = h.tools.get(name)
+    assert.ok(definition.parameters.required.includes('description'), `${name} declares it required`)
+    await assert.rejects(
+      definition.execute({}, { signal: new AbortController().signal }),
+      /`description` is required/,
+      `${name} rejects a missing description`,
+    )
+    await assert.rejects(
+      definition.execute({ description: '   ' }, { signal: new AbortController().signal }),
+      /`description` is required/,
+      `${name} rejects a blank description`,
+    )
+  }
+})
+
+test('apply runs a schema file and rolls back a failing one', async (t) => {
+  const h = harness(t)
+  writeFileSync(
+    join(h.workspace, 'schema.sql'),
+    'CREATE TABLE a (x INTEGER);\nCREATE TABLE b (y TEXT);\n',
+    'utf8',
+  )
+  const applied = await h.call('sqlite_script', {
+    op: 'apply',
+    file: 'schema.sql',
+    path: ':memory:',
+  })
+  assert.equal(applied.statements, 2)
+  assert.equal(applied.file, 'schema.sql')
+
+  const tables = await h.call('sqlite_query', {
+    sql: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+    path: ':memory:',
+  })
+  assert.deepEqual(tables.rows, [{ name: 'a' }, { name: 'b' }])
+
+  writeFileSync(
+    join(h.workspace, 'broken.sql'),
+    'CREATE TABLE c (x);\nINSERT INTO missing VALUES (1);\n',
+    'utf8',
+  )
+  await assert.rejects(
+    h.call('sqlite_script', { op: 'apply', file: 'broken.sql', path: ':memory:' }),
+    /no such table/,
+  )
+  const after = await h.call('sqlite_query', {
+    sql: "SELECT count(*) AS n FROM sqlite_master WHERE name = 'c'",
+    path: ':memory:',
+  })
+  assert.deepEqual(after.rows, [{ n: 0 }])
+})
+
+test('dump writes SQL that can be applied to another database', async (t) => {
+  const h = harness(t)
+  await h.call('sqlite_exec', {
+    sql: "CREATE TABLE p (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO p (name) VALUES ('a'), ('b')",
+    path: 'src.db',
+  })
+  const dumped = await h.call('sqlite_script', {
+    op: 'dump',
+    path: 'src.db',
+    file: 'dump.sql',
+    include: 'all',
+  })
+  assert.ok(dumped.bytes > 0)
+  assert.equal(dumped.rows, 2)
+  assert.equal(dumped.tables, 1)
+
+  const applied = await h.call('sqlite_script', { op: 'apply', path: 'copy.db', file: 'dump.sql' })
+  assert.ok(applied.statements >= 2)
+  const rows = await h.call('sqlite_query', { sql: 'SELECT name FROM p ORDER BY id', path: 'copy.db' })
+  assert.deepEqual(rows.rows, [{ name: 'a' }, { name: 'b' }])
+
+  const schemaOnly = await h.call('sqlite_script', {
+    op: 'dump',
+    path: 'src.db',
+    file: 'schema-only.sql',
+    include: 'schema',
+  })
+  assert.equal(schemaOnly.rows, 0)
+})
+
+test('export writes CSV and JSON files', async (t) => {
+  const h = harness(t)
+  await h.call('sqlite_exec', {
+    sql: "CREATE TABLE e (id INTEGER, name TEXT); INSERT INTO e VALUES (1, 'x,y'), (2, NULL)",
+    path: ':memory:',
+  })
+  const csv = await h.call('sqlite_script', {
+    op: 'export',
+    path: ':memory:',
+    file: 'out.csv',
+    sql: 'SELECT id, name FROM e ORDER BY id',
+  })
+  assert.equal(csv.rows, 2)
+  assert.equal(csv.format, 'csv')
+  assert.equal(readFileSync(join(h.workspace, 'out.csv'), 'utf8'), 'id,name\n1,"x,y"\n2,\n')
+
+  const json = await h.call('sqlite_script', {
+    op: 'export',
+    path: ':memory:',
+    file: 'out.json',
+    sql: 'SELECT id, name FROM e ORDER BY id',
+  })
+  assert.equal(json.format, 'json')
+  assert.deepEqual(JSON.parse(readFileSync(join(h.workspace, 'out.json'), 'utf8')), [
+    { id: 1, name: 'x,y' },
+    { id: 2, name: null },
+  ])
+})
+
+test('import inserts JSON rows in one transaction', async (t) => {
+  const h = harness(t)
+  await h.call('sqlite_exec', {
+    sql: 'CREATE TABLE i (id INTEGER, name TEXT, extra TEXT)',
+    path: ':memory:',
+  })
+  writeFileSync(
+    join(h.workspace, 'rows.json'),
+    JSON.stringify([{ id: 1, name: 'a' }, { id: 2, name: 'b', extra: 'x' }]),
+    'utf8',
+  )
+  const imported = await h.call('sqlite_script', {
+    op: 'import',
+    path: ':memory:',
+    file: 'rows.json',
+    table: 'i',
+  })
+  assert.equal(imported.rows, 2)
+  const rows = await h.call('sqlite_query', {
+    sql: 'SELECT id, name, extra FROM i ORDER BY id',
+    path: ':memory:',
+  })
+  assert.deepEqual(rows.rows, [
+    { id: 1, name: 'a', extra: null },
+    { id: 2, name: 'b', extra: 'x' },
+  ])
+
+  writeFileSync(join(h.workspace, 'bad.json'), '{"not":"an array"}', 'utf8')
+  await assert.rejects(
+    h.call('sqlite_script', { op: 'import', path: ':memory:', file: 'bad.json', table: 'i' }),
+    /JSON array/,
+  )
+  await assert.rejects(
+    h.call('sqlite_script', { op: 'import', path: ':memory:', file: 'rows.json', table: 'missing' }),
+    /does not exist/,
+  )
+})
+
+test('script files respect the sandbox and the SQL rules', async (t) => {
+  const h = harness(t)
+  await assert.rejects(
+    h.call('sqlite_script', { op: 'apply', file: '../outside.sql', path: ':memory:' }),
+    /outside the sandbox/,
+  )
+  await assert.rejects(
+    h.call('sqlite_script', { op: 'apply', file: 'missing.sql', path: ':memory:' }),
+    /does not exist/,
+  )
+  writeFileSync(join(h.workspace, 'forbidden.sql'), 'PRAGMA foreign_keys = OFF;', 'utf8')
+  await assert.rejects(
+    h.call('sqlite_script', { op: 'apply', file: 'forbidden.sql', path: ':memory:' }),
+    /fixed ON/,
+  )
+  await assert.rejects(h.call('sqlite_script', { op: 'explode', file: 'x.sql' }), /must be "apply"/)
+})
+
+test('admin foreign_key_check reports a clean database', async (t) => {
+  const h = harness(t)
+  await h.call('sqlite_exec', {
+    sql:
+      'CREATE TABLE parent (id INTEGER PRIMARY KEY); ' +
+      'CREATE TABLE child (pid INTEGER REFERENCES parent(id)); ' +
+      'INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1)',
+    path: ':memory:',
+  })
+  const check = await h.call('sqlite_admin', { op: 'foreign_key_check', path: ':memory:' })
+  assert.equal(check.ok, true)
+  assert.deepEqual(check.details, [])
+})
+
 test('disposing the plugin removes every tool', async (t) => {
   const h = harness(t)
-  assert.equal(h.tools.size, 6)
+  assert.equal(h.tools.size, 7)
   h.dispose()
   assert.equal(h.tools.size, 0)
 })
