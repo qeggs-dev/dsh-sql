@@ -1,9 +1,26 @@
 {
-  "name": "@local/dsh-sqlite",
+  "name": "@qeggs-dev/dsh-sqlite",
   "version": "0.2.0",
-  "private": true,
   "type": "module",
   "description": "SQLite tools for the agent: inspect, query, and modify databases confined to the workspace sandbox.",
+  "license": "MIT",
+  "author": "Qeggs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qeggs-dev/dsh-sqlite.git"
+  },
+  "bugs": {
+    "url": "https://github.com/qeggs-dev/dsh-sqlite/issues"
+  },
+  "homepage": "https://github.com/qeggs-dev/dsh-sqlite#readme",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "sqlite",
+    "database",
+    "tools"
+  ],
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
@@ -15,7 +32,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test-isolation=none --test \"tests/*.test.mjs\""

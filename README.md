@@ -1,4 +1,4 @@
-# @local/dsh-sqlite
+# @qeggs-dev/dsh-sqlite
 
 为 Agent 提供 SQLite 工具，所有数据库文件被限制在**会话工作区沙箱**内。
 
@@ -44,7 +44,7 @@
 ```yaml
 - insert:
     - id: sqlite
-      name: '@local/dsh-sqlite'
+      name: '@qeggs-dev/dsh-sqlite'
       config:
         databases:
           main: sqlite/agent.db        # 相对工作区；也可写绝对路径
@@ -124,7 +124,7 @@
 
 ## 与 backend-resource 集成
 
-profile 里装了 `@local/backend-resource` 时，插件打开并缓存的每条连接都会登记成一个后台资源（`kind: 'sqlite'`，`label` 形如 `main · sqlite/agent.db` 或 `:memory:`，`detail` 为 `file` / `in-memory`，`sessionId` 为调用方 Session，`valueType` 为 `DatabaseSync`）：
+profile 里装了 [`@qeggs-dev/dsh-backend-resource`](https://github.com/qeggs-dev/dsh-backend-resource)（`install_bundle github:qeggs-dev/dsh-backend-resource`）时，插件打开并缓存的每条连接都会登记成一个后台资源（`kind: 'sqlite'`，`label` 形如 `main · sqlite/agent.db` 或 `:memory:`，`detail` 为 `file` / `in-memory`，`sessionId` 为调用方 Session，`valueType` 为 `DatabaseSync`）：
 
 - 可在 Web UI 的资源列表里直接关闭它——取消回调会 `close()` 连接并把它从连接缓存里移除，下次调用重新打开；
 - `sqlite_lifespan_control` 的 `open` 返回的就是这个资源 ID，`close` 走同一个取消回调，所以工具关闭与面板关闭效果一致；
@@ -186,8 +186,8 @@ node --test "tests/*.test.mjs"
 | `tools` 服务 | Host，**必需**（`inject`） | 注册 6 个工具 | 插件不激活 |
 | `sandboxPolicy` | Host，可选 | 取 `workspaceRoot` 作为兜底根、`additionalWritableRoots` | 退回 `workingDirectory.defaultDirectory`，再退回 `process.cwd()` |
 | `workingDirectory` | Host，可选 | `defaultDirectory` 兜底 | 退回 `process.cwd()` |
-| `backendResources` | Host，可选（来自 `@local/backend-resource`） | 连接登记为可关闭资源、按 ID 关闭 | 完全降级：连接只由插件缓存管理，`open` 返回本地 ID `sqlite-local-N` |
+| `backendResources` | Host，可选（来自 [`@qeggs-dev/dsh-backend-resource`](https://github.com/qeggs-dev/dsh-backend-resource)，公开） | 连接登记为可关闭资源、按 ID 关闭 | 完全降级：连接只由插件缓存管理，`open` 返回本地 ID `sqlite-local-N` |
 
 版本说明：实际用到 `setAuthorizer` / `isTransaction` 等较新 API，**本机 Node 24.21 与桌面版自带运行时实测可用**；更低版本（含 22.x）未验证，不要假定 22.5 就够。
 
-安装方式：`plugin_manager` 的 `install_bundle` 以 **pnpm link** 方式写入 profile（`"@local/dsh-sqlite": "link:D:/Projects/Deepseek_Harness_Workspace/dsh-sqlite"`，并加入 `dsh.profile.bundles`）。因此它**依赖该目录的绝对路径存在**；移动或删除该目录会导致下次加载失败。
+安装：`plugin_manager → install_bundle → github:qeggs-dev/dsh-sqlite`；发布前也可以把 checkout 目录或 `dist/` 里的 `.tgz` 交给 `install_bundle`。行 id 固定为 `sqlite`。

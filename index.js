@@ -1,5 +1,5 @@
 /**
- * `@local/dsh-sqlite` — SQLite tools for the agent, confined to the sandbox.
+ * `@qeggs-dev/dsh-sqlite` — SQLite tools for the agent, confined to the sandbox.
  *
  * The plugin exposes five tools (`sqlite_status`, `sqlite_query`,
  * `sqlite_exec`, `sqlite_schema`, `sqlite_admin`) over one or more database
@@ -15,7 +15,7 @@
  *    (which also covers `VACUUM INTO`), dangerous pragmas and file-reading
  *    functions, so a statement cannot reach a second file.
  *
- * @module @local/dsh-sqlite
+ * @module @qeggs-dev/dsh-sqlite
  */
 
 import { DatabaseManager } from './lib/database.js'

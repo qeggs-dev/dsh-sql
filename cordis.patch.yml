@@ -1,6 +1,6 @@
 - insert:
     - id: sqlite
-      name: '@local/dsh-sqlite'
+      name: '@qeggs-dev/dsh-sqlite'
       config:
         # Database files, relative to the session workspace. Each name becomes a
         # `database` argument the tools accept; "main" is the default.
