@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createAccessStore, defaultPasswordKey, resolvePassword } from '../lib/access.js'
 import { normalizeConfig } from '../lib/config.js'
-import { connect as connectMysql } from '../lib/drivers/mysql.js'
+import { connect as connectMysql, explainMysqlError, mysqlConnectionOptions } from '../lib/drivers/mysql.js'
 import { connect as connectPostgresql } from '../lib/drivers/postgresql.js'
 import { csvField, quoteIdent, splitStatements, toPostgresPlaceholders } from '../lib/sql.js'
 
@@ -92,6 +92,32 @@ test('a malformed access file is treated as empty', () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('MySQL connection options honor TLS and public-key retrieval settings', () => {
+  const base = { host: 'db.local', port: 3307, user: 'app', password: 'p', database: 'd' }
+  const safe = mysqlConnectionOptions(normalizeConfig({}), base)
+  assert.equal(safe.allowPublicKeyRetrieval, false)
+  assert.equal('ssl' in safe, false)
+  const optIn = mysqlConnectionOptions(normalizeConfig({ mysqlAllowPublicKeyRetrieval: true }), base)
+  assert.equal(optIn.allowPublicKeyRetrieval, true)
+  const verified = mysqlConnectionOptions(normalizeConfig({ mysqlSsl: true }), base)
+  assert.deepEqual(verified.ssl, { rejectUnauthorized: true })
+  const selfSigned = mysqlConnectionOptions(
+    normalizeConfig({ mysqlSsl: true, mysqlSslRejectUnauthorized: false }),
+    base,
+  )
+  assert.deepEqual(selfSigned.ssl, { rejectUnauthorized: false })
+})
+
+test('a caching_sha2_password failure carries the TLS/config hint', () => {
+  const explained = explainMysqlError(
+    new Error('Server requested authentication using caching_sha2_password, which needs the server\'s RSA public key.'),
+  )
+  assert.match(explained.message, /mysqlAllowPublicKeyRetrieval/)
+  assert.match(explained.message, /mysqlSsl/)
+  const passthrough = explainMysqlError(new Error('something else'))
+  assert.equal(passthrough.message, 'something else')
 })
 
 test('MySQL and PostgreSQL connection failures are reported, not swallowed', async () => {

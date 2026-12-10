@@ -9,5 +9,10 @@
         maxFileRows: 100000
         busyTimeoutMs: 5000
         connectTimeoutMs: 10000
+        # MySQL 8 caching_sha2_password: allow fetching the RSA key without TLS.
+        # Keep false; prefer mysqlSsl: true (with rejectUnauthorized as needed).
+        mysqlAllowPublicKeyRetrieval: false
+        mysqlSsl: false
+        mysqlSslRejectUnauthorized: true
         # Escape hatch for SQLite files outside the session workspace. Keep false.
         allowOutsideWorkspace: false

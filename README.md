@@ -45,6 +45,15 @@ MySQL / PostgreSQL 的密码不经过工具参数，也不会出现在结果里�
 2. 再退回同名环境变量；
 3. 都没有就报错并给出键名，提示先在 Settings → Credentials 里保存。
 
+### MySQL 8 认证与 TLS
+
+默认 `caching_sha2_password` 不抓取服务器 RSA 公钥（无 TLS 时抓取有 MITM 风险）。两种显式选择：
+
+```yaml
+mysqlAllowPublicKeyRetrieval: true   # 允许无 TLS 抓公钥，方便但有风险
+mysqlSsl: true                       # 走 TLS；自签证书再加 mysqlSslRejectUnauthorized: false
+```
+
 ## 各驱动能力
 
 | 能力 | SQLite | MySQL | PostgreSQL |
