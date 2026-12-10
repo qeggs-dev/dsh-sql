@@ -1,22 +1,13 @@
 - insert:
-    - id: sqlite
-      name: '@qeggs-dev/dsh-sqlite'
+    - id: sql
+      name: '@qeggs-dev/dsh-sql'
       config:
-        # Database files, relative to the session workspace. Each name becomes a
-        # `database` argument the tools accept; "main" is the default.
-        databases:
-          main: sqlite/agent.db
-        defaultDatabase: main
-        # Result budgets: a query stops at either limit and reports truncated.
+        # Result budgets shared by every driver.
         maxRows: 200
         maxBytes: 262144
-        # Schema listing budget (objects per call).
         maxTables: 40
-        # SQLite busy timeout, so a locked file fails instead of hanging.
+        maxFileRows: 100000
         busyTimeoutMs: 5000
-        # Create the database file (and its directory) on first write.
-        createIfMissing: true
-        # Databases opened read-only reject every write.
-        readOnly: false
-        # Escape hatch: accept database paths outside the sandbox. Keep false.
+        connectTimeoutMs: 10000
+        # Escape hatch for SQLite files outside the session workspace. Keep false.
         allowOutsideWorkspace: false

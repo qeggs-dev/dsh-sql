@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "SQLite 数据库",
-    "description": "在工作区沙箱内检查、查询与修改 SQLite 数据库。"
+    "title": "SQL 客户端",
+    "description": "打开 SQLite、MySQL 与 PostgreSQL 实例，并通过审批与沙箱约束的工具访问。"
   }
 }

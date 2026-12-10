@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "SQLite tools",
-    "description": "Inspect, query, and modify SQLite databases confined to the workspace sandbox."
+    "title": "SQL client",
+    "description": "Open SQLite, MySQL and PostgreSQL instances and query them through approval-gated, sandboxed tools."
   }
 }

@@ -1,25 +1,26 @@
 {
-  "name": "@qeggs-dev/dsh-sqlite",
-  "version": "0.2.0",
+  "name": "@qeggs-dev/dsh-sql",
+  "version": "0.3.0",
   "type": "module",
-  "description": "SQLite tools for the agent: inspect, query, and modify databases confined to the workspace sandbox.",
+  "description": "SQL client for the agent: open SQLite, MySQL and PostgreSQL instances behind one approval-gated, sandboxed tool set.",
   "license": "MIT",
   "author": "Qeggs",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/qeggs-dev/dsh-sqlite.git"
+    "url": "git+https://github.com/qeggs-dev/dsh-sql.git"
   },
   "bugs": {
-    "url": "https://github.com/qeggs-dev/dsh-sqlite/issues"
+    "url": "https://github.com/qeggs-dev/dsh-sql/issues"
   },
-  "homepage": "https://github.com/qeggs-dev/dsh-sqlite#readme",
+  "homepage": "https://github.com/qeggs-dev/dsh-sql#readme",
   "keywords": [
     "dsh",
     "deepseek-harness",
     "plugin",
+    "sql",
     "sqlite",
-    "database",
-    "tools"
+    "mysql",
+    "postgresql"
   ],
   "exports": {
     ".": "./index.js",
@@ -29,6 +30,8 @@
   "files": [
     "index.js",
     "lib/*.js",
+    "lib/drivers/*.js",
+    "vendor/**",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -36,7 +39,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test-isolation=none --test \"tests/*.test.mjs\""
+    "test": "node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs tests/drivers.test.mjs"
   },
   "dsh": {
     "bundle": {
