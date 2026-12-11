@@ -9,16 +9,16 @@
 | `sql_lifespan_control` | 打开 / 创建 / 关闭实例，按驱动类型填写不同参数 |
 | `sql_access` | 管理白名单：`remember` 把已打开实例的 hash 落盘，下次免审批；`list` / `forget` |
 | `sql_status` | 列出已打开实例、白名单和结果上限；不会隐式打开任何连接 |
-| `sql_query` | 单条只读查询，拒绝写语句与 PRAGMA 赋值 |
+| `sql_query` | 执行一条或多条 SQL（含 DDL/DML/PRAGMA），返回最后一个结果集；`explain` 查看计划 |
 | `sql_exec` | 写入 / DDL / 多语句脚本，未自行管理事务时自动包一层事务 |
 | `sql_schema` | 表 / 视图的列、外键、索引、触发器 |
-| `sql_trigger` | 触发器列表 / 创建 / 删除 / 启用停用（PostgreSQL） |
+| `sql_trigger` | 触发器列表 / 创建 / 删除 / 启用停用（PostgreSQL）；`raw` 直接执行 SQL |
 | `sql_script` | `apply` / `dump` / `export` / `import` |
 | `sql_admin` | 维护操作，按驱动能力裁剪 |
 | `sql_activity` | 服务端会话列表 / kill（MySQL、PostgreSQL；SQLite 无会话） |
 | `sql_transaction` | 跨工具调用的事务：begin / commit / rollback / savepoint / rollback_to / release |
-| `sql_table` | 结构化 DDL：建表 / 删表 / 索引 / 视图 |
-| `sql_routine` | PostgreSQL 函数 list / create / drop |
+| `sql_table` | 结构化 DDL：建表 / 删表 / 索引 / 视图；`raw` 直接执行 SQL |
+| `sql_routine` | PostgreSQL 函数 list / create / drop；`raw` 直接执行 SQL |
 
 每个工具都必填 `description`（一行，说明实例与本次目的），会显示在会话行并在结果里回显。
 
@@ -58,6 +58,12 @@ MySQL / PostgreSQL 的密码不经过工具参数，也不会出现在结果里�
 mysqlAllowPublicKeyRetrieval: true   # 允许无 TLS 抓公钥，方便但有风险
 mysqlSsl: true                       # 走 TLS；自签证书再加 mysqlSslRejectUnauthorized: false
 ```
+
+## 自由模式
+
+- `sql_query` 现在就是“执行 SQL”：支持多语句、DDL、DML、PRAGMA，返回最后一个有结果集的语句（没有结果集时返回空 rows）；`explain: true` 仍只接受单条并返回计划。
+- `sql_table` / `sql_trigger` / `sql_routine` 都支持 `op: "raw"` + `sql`，直接执行整段 SQL，结构化字段在该 op 下忽略。
+- 其余约束不变：SQLite 仍然拒绝 ATTACH、危险 PRAGMA 和读文件函数；打开实例仍需审批（白名单除外）。
 
 ## 触发器
 
@@ -135,11 +141,13 @@ MySQL 开启 binary log 时，非 SUPER 账号创建触发器需要服务器设�
         mysqlSslRejectUnauthorized: true
 ```
 
+这些常量都可以在 **Settings → SQL 白名单 → 运行参数** 里修改并即时生效；上面的 cordis 配置只是初始默认值。
+
 ## 沙箱与安全
 
 - SQLite 路径按会话工作目录解析，拒绝 scheme URI、`file:`、NTFS 数据流和越界路径；`allowOutsideWorkspace` 是显式逃生口。
 - 每个 SQLite 连接带 authorizer：拒绝 `ATTACH`（含 `VACUUM INTO`）、危险 PRAGMA 和读文件函数；只读实例还会在连接级拒绝写入。
-- `sql_query` 先按语句分类拒绝写操作，再在 SQLite 层加一层只读 authorizer。
+- `sql_query` 在自由模式下允许写操作，但仍受 SQLite authorizer 的上述约束。
 - MySQL / PostgreSQL 连接串只接受 `http(s)` 之外的数据库 URL 形式；密码走凭据服务。
 
 ## 安装
