@@ -15,6 +15,10 @@
 | `sql_trigger` | 触发器列表 / 创建 / 删除 / 启用停用（PostgreSQL） |
 | `sql_script` | `apply` / `dump` / `export` / `import` |
 | `sql_admin` | 维护操作，按驱动能力裁剪 |
+| `sql_activity` | 服务端会话列表 / kill（MySQL、PostgreSQL；SQLite 无会话） |
+| `sql_transaction` | 跨工具调用的事务：begin / commit / rollback / savepoint / rollback_to / release |
+| `sql_table` | 结构化 DDL：建表 / 删表 / 索引 / 视图 |
+| `sql_routine` | PostgreSQL 函数 list / create / drop |
 
 每个工具都必填 `description`（一行，说明实例与本次目的），会显示在会话行并在结果里回显。
 
@@ -36,7 +40,7 @@
 2. 不在白名单：弹一次审批，只有 `allowed-once` 才继续；拒绝 / 取消 / 无审批服务都不会打开。
 3. 打开成功后，用 `sql_access` 的 `remember` 传实例 `id`，hash 才会落到访问文件；不落盘则下次仍要审批。
 
-默认访问文件：`$DSH_HOME/plugin-data/dsh-sql/access.json`（没有 `DSH_HOME` 时退回工作区 `.dsh-sql-access.json`）。`forget` 按 hash 删除。
+默认访问文件：`$DSH_HOME/plugin-data/dsh-sql/access.json`；没有 `DSH_HOME` 时放在 `~/.dsh/dsh-sql/access.json`。`forget` 按 hash 删除。
 
 ## 密码
 
@@ -68,18 +72,44 @@ mysqlSsl: true                       # 走 TLS；自签证书再加 mysqlSslReje
 
 MySQL 开启 binary log 时，非 SUPER 账号创建触发器需要服务器设置 `log_bin_trust_function_creators = 1`；这是服务端权限/配置，不是插件绕过。
 
+## 会话与事务
+
+- `sql_activity`：`list` 查看服务端会话（MySQL `information_schema.processlist`、PostgreSQL `pg_stat_activity`）；`kill` 按 `id` 结束会话（MySQL `KILL`；PostgreSQL `pg_cancel_backend`，`terminate: true` 时 `pg_terminate_backend`）。SQLite 没有服务端会话。
+- `sql_transaction`：`begin` / `commit` / `rollback` / `savepoint` / `rollback_to` / `release`。事务跨工具调用保持；`sql_exec` 会加入当前事务，不再另开或回滚它。实例关闭时连接断开，服务端回滚未提交事务。
+
+## 结构化 DDL
+
+`sql_table` 用结构化的 `columns` 建表，避免手写类型差异：`integer` / `bigint` / `text` / `real` / `blob` / `boolean` / `timestamp` / `json` 映射到三种驱动；支持 `primaryKey`、`notNull`、`unique`、`default`、`autoIncrement`（SQLite 仅允许单列 INTEGER 主键）和复合主键。另有 `create_index` / `drop_index` / `create_view` / `drop_view`。`default` 与视图 `select` 是原始 SQL，按可信输入处理。
+
+## 例程（PostgreSQL）
+
+`sql_routine`：`list` / `create` / `drop`。`create` 从 `name`、`arguments`、`returns`、`language`、`body` 拼 `CREATE [OR REPLACE] FUNCTION`，`body` 作为 `$…$` 内的可信 SQL。`drop` 默认 `DROP FUNCTION`，可传 `kind: procedure` 或 `kind: routine`。
+
+## 查询与文件增强
+
+- `sql_query` 支持 `explain: true`（SQLite `EXPLAIN QUERY PLAN`、MySQL `EXPLAIN`、PostgreSQL `EXPLAIN (FORMAT JSON)`）；只读检查针对内层语句。
+- `sql_script import` 支持 `format: csv`（按扩展名推断；RFC4180，首行表头，空字段为 NULL）。
+- MySQL / PostgreSQL 的 `sql_schema` 支持 `*` → `%`、`%`/`_` LIKE。
+- `sql_script dump`：SQLite 支持 schema/data/all；MySQL 支持 schema-only（`SHOW CREATE TABLE`），data/all 会拒绝；PostgreSQL 仍不支持 dump。
+
 ## 各驱动能力
 
 | 能力 | SQLite | MySQL | PostgreSQL |
 | --- | --- | --- | --- |
 | 查询 / 执行 / schema | ✅ | ✅ | ✅ |
 | `sql_script` apply / export / import | ✅ | ✅ | ✅ |
-| `sql_script` dump | ✅ | — | — |
+| `sql_script` dump | ✅ | ✅（schema-only） | — |
 | vacuum | ✅ | — | ✅ |
 | analyze / optimize | ✅ | ✅ | ✅ |
 | integrity_check | ✅ | ✅（CHECK TABLE） | — |
 | 触发器 list / create / drop | ✅ | ✅ | ✅ |
 | 触发器 enable / disable | — | — | ✅ |
+| 会话 list / kill | — | ✅ | ✅ |
+| 跨调用事务 | ✅ | ✅ | ✅ |
+| 结构化建表 / 索引 / 视图 | ✅ | ✅ | ✅ |
+| 例程 list / create / drop | — | — | ✅ |
+| `sql_query` explain | ✅ | ✅ | ✅ |
+| `sql_script import` CSV | ✅ | ✅ | ✅ |
 | quick_check / foreign_key_check / wal_checkpoint | ✅ | — | — |
 | backup | ✅（serialize） | — | — |
 
@@ -99,6 +129,10 @@ MySQL 开启 binary log 时，非 SUPER 账号创建触发器需要服务器设�
         busyTimeoutMs: 5000
         connectTimeoutMs: 10000
         allowOutsideWorkspace: false
+        # MySQL 8 caching_sha2_password
+        mysqlAllowPublicKeyRetrieval: false
+        mysqlSsl: false
+        mysqlSslRejectUnauthorized: true
 ```
 
 ## 沙箱与安全
@@ -121,17 +155,20 @@ dsh plugin install link:D:/path/to/dsh-sql
 ## 测试
 
 ```powershell
-node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs tests/drivers.test.mjs
+node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs tests/drivers.test.mjs tests/triggers.test.mjs tests/activity.test.mjs tests/transaction.test.mjs tests/table.test.mjs tests/routine.test.mjs tests/enhancements.test.mjs
 ```
 
-真实 MySQL / PostgreSQL 未在测试里启动；驱动层用连接失败路径与 SQL 改写单测覆盖，SQLite 走完整端到端。
+自动化测试不启动真实 MySQL / PostgreSQL：SQLite 走完整端到端，MySQL/PG 的 SQL 生成、schema、explain、dump 用纯函数与 mock 连接覆盖；真实容器验收由开发者在本地手工执行（本仓库开发时用 Docker MySQL 8.0 / PostgreSQL 16 做过）。
 
 ## 目录
 
 - `index.js`：插件入口、scope、实例管理器
 - `lib/access.js`：身份 hash、审批、白名单、密码
 - `lib/instances.js`：实例注册表
-- `lib/tools.js`：8 个工具
+- `lib/tools.js`：核心工具与注册接线（lifespan/access/status/query/exec/schema/script/admin/trigger）
+- `lib/tool-kit.js`：description 校验、文本渲染、注册包装
+- `lib/triggers.js`、`lib/ddl.js`、`lib/routines.js`、`lib/transaction.js`：各工具的纯逻辑
+- `lib/tool-*.js`：sql_activity / sql_transaction / sql_table / sql_routine 的注册
 - `lib/drivers/`：sqlite / mysql / postgresql
 - `vendor/`：mysql2 与 pg 及其依赖
 

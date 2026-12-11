@@ -39,7 +39,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs tests/drivers.test.mjs tests/triggers.test.mjs"
+    "test": "node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs tests/drivers.test.mjs tests/triggers.test.mjs tests/activity.test.mjs tests/transaction.test.mjs tests/table.test.mjs tests/routine.test.mjs tests/enhancements.test.mjs"
   },
   "dsh": {
     "bundle": {
