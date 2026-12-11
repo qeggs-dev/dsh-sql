@@ -66,6 +66,8 @@ mysqlSsl: true                       # 走 TLS；自签证书再加 mysqlSslReje
 
 标识符只接受简单名字（或 `schema.name`），DDL 由插件拼接并加引号，不接受整段裸 SQL。
 
+MySQL 开启 binary log 时，非 SUPER 账号创建触发器需要服务器设置 `log_bin_trust_function_creators = 1`；这是服务端权限/配置，不是插件绕过。
+
 ## 各驱动能力
 
 | 能力 | SQLite | MySQL | PostgreSQL |
