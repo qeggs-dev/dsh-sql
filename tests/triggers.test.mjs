@@ -126,3 +126,35 @@ test('sql_trigger creates, lists and drops a SQLite trigger', async () => {
     harness.cleanup()
   }
 })
+
+test('sql_trigger raw runs arbitrary trigger DDL', async () => {
+  const harness = createHarness()
+  try {
+    const opened = await harness.open()
+    await harness.call('sql_exec', {
+      instance: opened.id,
+      sql: 'create table items2 (id integer primary key); create table audit2 (item_id integer);',
+      description: 'raw trigger fixture',
+    })
+    const created = await harness.call('sql_trigger', {
+      instance: opened.id,
+      op: 'raw',
+      sql: 'create trigger items2_ai after insert on items2 begin insert into audit2 (item_id) values (new.id); end;',
+      description: 'raw trigger ddl',
+    })
+    assert.equal(created.value.ok, true)
+    await harness.call('sql_exec', {
+      instance: opened.id,
+      sql: 'insert into items2 (id) values (1);',
+      description: 'fire raw trigger',
+    })
+    const audit = await harness.call('sql_query', {
+      instance: opened.id,
+      sql: 'select item_id from audit2',
+      description: 'read raw trigger audit',
+    })
+    assert.deepEqual(audit.value.rows, [{ item_id: 1 }])
+  } finally {
+    harness.cleanup()
+  }
+})

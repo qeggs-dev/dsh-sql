@@ -174,3 +174,25 @@ test('sql_routine rejects non-PostgreSQL instances', async () => {
     harness.cleanup()
   }
 })
+
+test('sql_routine raw runs arbitrary SQL on any driver', async () => {
+  const harness = createHarness()
+  try {
+    const opened = await harness.open()
+    const result = await harness.call('sql_routine', {
+      instance: opened.id,
+      op: 'raw',
+      sql: 'create table raw_r (n integer); insert into raw_r values (2);',
+      description: 'raw sql through sql_routine',
+    })
+    assert.equal(result.value.ok, true)
+    const count = await harness.call('sql_query', {
+      instance: opened.id,
+      sql: 'select count(*) as n from raw_r',
+      description: 'read raw routine table',
+    })
+    assert.equal(count.value.rows[0].n, 1)
+  } finally {
+    harness.cleanup()
+  }
+})

@@ -66,22 +66,40 @@ test('named and positional parameters bind', async () => {
   }
 })
 
-test('sql_query refuses writes and PRAGMA assignments', async () => {
+test('sql_query runs writes, PRAGMA and multi-statement scripts', async () => {
   const harness = createHarness()
   try {
     const opened = await seed(harness)
-    await assert.rejects(
-      harness.call('sql_query', { instance: opened.id, sql: 'delete from parent', description: 'delete' }),
-      /read-only/,
-    )
-    await assert.rejects(
-      harness.call('sql_query', { instance: opened.id, sql: 'pragma journal_mode = wal', description: 'pragma' }),
-      /read-only/,
-    )
-    await assert.rejects(
-      harness.call('sql_query', { instance: opened.id, sql: 'select 1; select 2;', description: 'two' }),
-      /single statement/,
-    )
+    const deleted = await harness.call('sql_query', {
+      instance: opened.id,
+      sql: 'delete from child',
+      description: 'delete through sql_query',
+    })
+    assert.equal(deleted.value.changes, 2)
+
+    const pragma = await harness.call('sql_query', {
+      instance: opened.id,
+      sql: 'pragma journal_mode = wal',
+      description: 'pragma assignment through sql_query',
+    })
+    assert.equal(pragma.value.rows.length, 1)
+
+    const multi = await harness.call('sql_query', {
+      instance: opened.id,
+      sql: "insert into parent (name) values ('gamma'); select id, name from parent order by id;",
+      description: 'multi-statement through sql_query',
+    })
+    assert.equal(multi.value.statements, 2)
+    assert.equal(multi.value.rows.length, 3)
+    assert.deepEqual(multi.value.columns, ['id', 'name'])
+
+    const ddl = await harness.call('sql_query', {
+      instance: opened.id,
+      sql: 'create table extra (n integer)',
+      description: 'ddl through sql_query',
+    })
+    assert.equal(ddl.value.changes, 0)
+    assert.deepEqual(ddl.value.columns, [])
   } finally {
     harness.cleanup()
   }

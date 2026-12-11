@@ -413,3 +413,26 @@ test('MySQL index prefixes render a key length', () => {
     /positive integer/,
   )
 })
+
+test('sql_table raw runs arbitrary DDL', async () => {
+  const harness = createHarness()
+  try {
+    const opened = await harness.open()
+    const created = await harness.call('sql_table', {
+      instance: opened.id,
+      op: 'raw',
+      sql: 'create table raw_t (n integer); insert into raw_t values (1);',
+      description: 'raw table ddl',
+    })
+    assert.equal(created.value.ok, true)
+    assert.match(created.value.sql, /create table raw_t/)
+    const count = await harness.call('sql_query', {
+      instance: opened.id,
+      sql: 'select count(*) as n from raw_t',
+      description: 'read raw table',
+    })
+    assert.equal(count.value.rows[0].n, 1)
+  } finally {
+    harness.cleanup()
+  }
+})

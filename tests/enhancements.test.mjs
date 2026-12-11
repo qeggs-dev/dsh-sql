@@ -185,7 +185,7 @@ test('explainStatement wraps each dialect around the inner statement', () => {
   assert.throws(() => explainStatement('   ', 'sqlite'), /empty/)
 })
 
-test('sql_query explain returns a SQLite plan and still rejects writes', async () => {
+test('sql_query explain returns a SQLite plan without running the statement', async () => {
   const harness = createHarness()
   try {
     const opened = await harness.open()
@@ -204,15 +204,18 @@ test('sql_query explain returns a SQLite plan and still rejects writes', async (
     assert.equal(plan.value.rowCount > 0, true)
     assert.equal(plan.value.columns.includes('detail'), true)
     assert.equal(plan.value.rows.every((row) => typeof row.detail === 'string'), true)
-    // The write check runs on the inner statement, never on the EXPLAIN prefix.
-    await assert.rejects(
-      harness.call('sql_query', { instance: opened.id, sql: 'delete from t', explain: true, description: 'explain write' }),
-      /read-only/,
-    )
+    // EXPLAIN wraps the statement, so even a DELETE returns a plan and does not run.
+    const writePlan = await harness.call('sql_query', {
+      instance: opened.id,
+      sql: 'delete from t',
+      explain: true,
+      description: 'explain write',
+    })
+    assert.equal(writePlan.value.statements, 1)
     const remaining = await harness.call('sql_query', {
       instance: opened.id,
       sql: 'select count(*) as n from t',
-      description: 'rows survived the refused explain',
+      description: 'rows survived the explained delete',
     })
     assert.equal(remaining.value.rows[0].n, 2)
   } finally {
