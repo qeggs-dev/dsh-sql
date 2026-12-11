@@ -15,9 +15,11 @@
  */
 
 import { createAccessStore, defaultAccessFile } from './lib/access.js'
+import { registerAccessRoutes } from './lib/access-routes.js'
 import { normalizeConfig } from './lib/config.js'
 import { InstanceManager } from './lib/instances.js'
 import { createScope } from './lib/paths.js'
+import { createSettingsStore, defaultSettingsFile } from './lib/settings-store.js'
 import { registerTools } from './lib/tools.js'
 
 export const name = 'sql'
@@ -32,7 +34,10 @@ function lookup(ctx, key) {
 }
 
 export function apply(ctx, rawConfig = {}) {
-  const config = normalizeConfig(rawConfig)
+  // Persisted Settings-page values are merged over the bundle row, so the
+  // running plugin picks them up on a save without a restart.
+  const settingsStore = createSettingsStore(defaultSettingsFile())
+  const config = normalizeConfig({ ...rawConfig, ...settingsStore.read() })
   for (const issue of config.issues) console.warn('[sql] ' + issue)
 
   const sandbox = lookup(ctx, 'sandboxPolicy')
@@ -73,6 +78,9 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   const access = createAccessStore(defaultAccessFile())
+  ctx.inject(['webServer'], (scope) => {
+    registerAccessRoutes(scope, { ctx, access, settingsStore, config, rawConfig })
+  })
   const manager = new InstanceManager({ config, ctx, access, scopeFor })
   ctx.effect(() => () => {
     void manager.closeAll()
