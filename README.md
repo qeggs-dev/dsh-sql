@@ -12,6 +12,7 @@
 | `sql_query` | 单条只读查询，拒绝写语句与 PRAGMA 赋值 |
 | `sql_exec` | 写入 / DDL / 多语句脚本，未自行管理事务时自动包一层事务 |
 | `sql_schema` | 表 / 视图的列、外键、索引、触发器 |
+| `sql_trigger` | 触发器列表 / 创建 / 删除 / 启用停用（PostgreSQL） |
 | `sql_script` | `apply` / `dump` / `export` / `import` |
 | `sql_admin` | 维护操作，按驱动能力裁剪 |
 
@@ -54,6 +55,17 @@ mysqlAllowPublicKeyRetrieval: true   # 允许无 TLS 抓公钥，方便但有风
 mysqlSsl: true                       # 走 TLS；自签证书再加 mysqlSslRejectUnauthorized: false
 ```
 
+## 触发器
+
+`sql_trigger` 的 `op`：
+
+- `list`：按表（可选）列出名称、表、时机、事件、body/definition；
+- `create`：`name`、`table`、`timing`（before/after/instead_of）、`events`（insert/update/delete）必填；SQLite/MySQL 用 `body`，PostgreSQL 用已有的 `function`；
+- `drop`：SQLite/MySQL 只需 `name`，PostgreSQL 还要 `table`；
+- `enable` / `disable`：仅 PostgreSQL（`ALTER TABLE ... ENABLE/DISABLE TRIGGER`）。
+
+标识符只接受简单名字（或 `schema.name`），DDL 由插件拼接并加引号，不接受整段裸 SQL。
+
 ## 各驱动能力
 
 | 能力 | SQLite | MySQL | PostgreSQL |
@@ -64,6 +76,8 @@ mysqlSsl: true                       # 走 TLS；自签证书再加 mysqlSslReje
 | vacuum | ✅ | — | ✅ |
 | analyze / optimize | ✅ | ✅ | ✅ |
 | integrity_check | ✅ | ✅（CHECK TABLE） | — |
+| 触发器 list / create / drop | ✅ | ✅ | ✅ |
+| 触发器 enable / disable | — | — | ✅ |
 | quick_check / foreign_key_check / wal_checkpoint | ✅ | — | — |
 | backup | ✅（serialize） | — | — |
 
