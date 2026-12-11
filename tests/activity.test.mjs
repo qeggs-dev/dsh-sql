@@ -184,7 +184,7 @@ test('sql_activity on PostgreSQL reads pg_stat_activity and binds ids', async ()
   }
   const { definition } = mockActivity(entry)
   const listed = await definition.execute({ instance: entry.id, op: 'list', description: 'mock PostgreSQL activity' }, {})
-  assert.match(calls[0].sql, /from pg_stat_activity where pid <> pg_backend_pid\(\) order by pid/)
+  assert.match(calls[0].sql, /from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid\(\) order by pid/)
   assert.match(calls[0].sql, /left\(query, 300\) as query/)
   assert.equal(listed.processes.length, 1)
 
