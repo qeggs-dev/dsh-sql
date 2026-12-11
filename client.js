@@ -179,38 +179,9 @@ window.__ModuleLoader__.load({
         border: '1px solid ' + palette.strongBorder, borderRadius: '7px',
         background: 'transparent', color: palette.error
       },
-      settingsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px 14px' },
-      field: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 },
-      fieldLabel: { fontSize: '12px', color: palette.text, fontWeight: 500 },
-      fieldHint: { fontSize: '11px', lineHeight: 1.45, color: palette.secondary, overflowWrap: 'anywhere' },
-      input: {
-        boxSizing: 'border-box', width: '100%', minWidth: 0,
-        font: 'inherit', fontSize: '12px', padding: '3px 7px',
-        color: palette.text, background: palette.surface,
-        border: '1px solid ' + palette.border, borderRadius: '6px'
-      },
-      checkField: { display: 'flex', alignItems: 'flex-start', gap: '7px', minWidth: 0 },
-      checkBox: { marginTop: '2px', flex: 'none', accentColor: 'var(--dsw-alias-state-business-primary)' },
-      checkText: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
       saveRow: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', marginTop: '12px' },
       inlineNotice: { fontSize: '12px', lineHeight: 1.5, color: palette.success, overflowWrap: 'anywhere' },
       inlineError: { fontSize: '12px', lineHeight: 1.5, color: palette.error, overflowWrap: 'anywhere' },
-      table: { display: 'flex', flexDirection: 'column', gap: '1px' },
-      tableRow: {
-        display: 'grid',
-        gridTemplateColumns: '76px minmax(120px, 1.6fr) 142px minmax(100px, 1fr) 128px 72px',
-        alignItems: 'center',
-        gap: '8px',
-        padding: '5px 4px',
-        borderBottom: '1px solid ' + palette.border
-      },
-      headerCell: { fontSize: '11.5px', color: palette.secondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      cell: { fontSize: '12.5px', color: palette.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      mutedCell: { fontSize: '12px', color: palette.secondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      monoCell: {
-        fontSize: '12px', color: palette.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace'
-      },
       badge: {
         display: 'inline-block', padding: '0 5px', border: '1px solid ' + palette.border,
         borderRadius: '5px', fontSize: '11px', color: palette.secondary
@@ -219,9 +190,46 @@ window.__ModuleLoader__.load({
       footer: { fontSize: '11.5px', lineHeight: 1.6, color: palette.tertiary, overflowWrap: 'anywhere' }
     }
 
-    /* ------------------------------------------------------------------ */
-    /* Icons                                                               */
-    /* ------------------------------------------------------------------ */
+    /**
+     * Styles copied from the official Settings rows and switch (same theme
+     * tokens, type scale, spacing and 36x20 switch geometry). Using local class
+     * names keeps the page independent of the shell's hashed class names while
+     * looking identical to its own sections.
+     */
+    const SETTINGS_CSS = [
+      '.dsh-sql-section { display: flex; flex-direction: column; width: 100%; min-width: 0; }',
+      '.dsh-sql-row { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 16px 0; border-bottom: .5px solid var(--dsw-alias-border-l2); min-width: 0; }',
+      '.dsh-sql-row:last-of-type { border-bottom: none; }',
+      '.dsh-sql-row-text { min-width: 0; }',
+      '.dsh-sql-title { font-size: 14px; line-height: 20px; color: var(--dsw-alias-label-primary, inherit); }',
+      '.dsh-sql-desc { margin-top: 4px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }',
+      '.dsh-sql-switch { box-sizing: border-box; position: relative; flex: 0 0 auto; width: 36px; height: 20px; padding: 2px; border: 0; border-radius: 999px; background: var(--dsw-alias-border-l3); cursor: pointer; }',
+      '.dsh-sql-switch[aria-checked="true"] { background: var(--dsw-alias-brand-primary); }',
+      '.dsh-sql-switch:disabled { cursor: default; opacity: .5; }',
+      '.dsh-sql-switch:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }',
+      '.dsh-sql-thumb { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--dsw-alias-label-primary-foreground); transition: transform .12s; }',
+      '.dsh-sql-switch[aria-checked="false"] .dsh-sql-thumb { background: var(--dsw-alias-switch-thumb); }',
+      '.dsh-sql-switch[aria-checked="true"] .dsh-sql-thumb { transform: translate(16px); }',
+      '.dsh-sql-input { box-sizing: border-box; width: 140px; flex: 0 0 auto; font: inherit; font-size: 13px; line-height: 18px; padding: 4px 8px; color: inherit; background: var(--dsw-alias-bg-base, transparent); border: 1px solid var(--dsw-alias-border-l3); border-radius: 8px; }',
+      '.dsh-sql-input:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }',
+      '.dsh-sql-access-list { display: flex; flex-direction: column; width: 100%; min-width: 0; }',
+      '.dsh-sql-access-row { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-bottom: .5px solid var(--dsw-alias-border-l2); min-width: 0; }',
+      '.dsh-sql-access-row:last-of-type { border-bottom: none; }',
+      '.dsh-sql-access-main { display: flex; align-items: center; gap: 8px; min-width: 0; }',
+      '.dsh-sql-access-target { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; }',
+      '.dsh-sql-access-meta { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }',
+      '.dsh-sql-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }',
+    ].join('\n')
+
+    /** Append the settings stylesheet once; no-op outside a browser. */
+    function installStyles() {
+      if (typeof document === 'undefined' || document.head === undefined) return
+      if (document.getElementById('dsh-sql-settings-style') !== null) return
+      const element = document.createElement('style')
+      element.id = 'dsh-sql-settings-style'
+      element.textContent = SETTINGS_CSS
+      document.head.appendChild(element)
+    }
 
     /**
      * The settings nav glyph: a database cylinder with a small shield.
@@ -269,50 +277,54 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Official-style toggle switch (button[role=switch] with a thumb). */
+    function Toggle(props) {
+      return h('button', {
+        type: 'button',
+        role: 'switch',
+        className: 'dsh-sql-switch',
+        'aria-checked': props.checked === true ? 'true' : 'false',
+        'aria-label': props.label,
+        disabled: props.disabled === true,
+        onClick: () => { if (typeof props.onChange === 'function') props.onChange(props.checked !== true) }
+      }, h('span', { className: 'dsh-sql-thumb' }))
+    }
+
     /**
-     * The runtime-settings panel.
+     * The runtime-settings panel, laid out like the official Settings rows:
+     * title + description on the left, one control on the right.
      *
      * @param {object} props - draft, callbacks and status text.
      * @returns {object} React element.
      */
     function SettingsPanel(props) {
       const { draft, loading, saving, notice, error, onDraft, onSave, onRefresh } = props
-      return h('div', { style: styles.card },
-        h('div', { style: styles.cardHead },
-          h('h4', { style: styles.cardTitle }, '运行参数'),
-          h('span', { style: styles.hint }, '覆盖 bundle 配置里的默认值，保存后立即生效')
-        ),
-        h('p', { style: { ...styles.hint, marginBottom: '10px' } },
-          '改完点击「保存参数」；运行中的插件会用新的上限，无需重启。'),
-        h('div', { style: styles.settingsGrid },
-          SETTINGS_FIELDS.map((field) => field.kind === 'boolean'
-            ? h('label', { key: field.key, style: styles.checkField },
-              h('input', {
-                type: 'checkbox',
-                checked: draft[field.key] === true,
-                onChange: (event) => { if (typeof onDraft === 'function') onDraft(field.key, event.target.checked) },
-                style: styles.checkBox
-              }),
-              h('span', { style: styles.checkText },
-                h('span', { style: styles.fieldLabel }, field.label),
-                h('span', { style: styles.fieldHint }, field.hint)
-              )
-            )
-            : h('label', { key: field.key, style: styles.field },
-              h('span', { style: styles.fieldLabel }, field.label),
-              h('input', {
-                type: 'number',
-                min: field.min,
-                step: 1,
-                value: draft[field.key] === undefined ? '' : draft[field.key],
-                onChange: (event) => { if (typeof onDraft === 'function') onDraft(field.key, event.target.value) },
-                style: styles.input,
-                'aria-label': field.label
-              }),
-              h('span', { style: styles.fieldHint }, field.hint)
-            )
-          )
-        ),
+      return h('div', { className: 'dsh-sql-section' },
+        h('h4', { style: styles.cardTitle }, '运行参数'),
+        h('p', { style: { ...styles.hint, margin: '4px 0 0' } },
+          '覆盖 bundle 配置里的默认值，保存后立即生效；运行中的插件会用新的上限，无需重启。'),
+        SETTINGS_FIELDS.map((field) => h('div', { key: field.key, className: 'dsh-sql-row' },
+          h('div', { className: 'dsh-sql-row-text' },
+            h('div', { className: 'dsh-sql-title' }, field.label),
+            h('div', { className: 'dsh-sql-desc' }, field.hint)
+          ),
+          field.kind === 'boolean'
+            ? h(Toggle, {
+              checked: draft[field.key] === true,
+              label: field.label,
+              disabled: saving === true || loading === true,
+              onChange: (next) => { if (typeof onDraft === 'function') onDraft(field.key, next) }
+            })
+            : h('input', {
+              type: 'number',
+              min: field.min,
+              step: 1,
+              className: 'dsh-sql-input',
+              value: draft[field.key] === undefined ? '' : draft[field.key],
+              onChange: (event) => { if (typeof onDraft === 'function') onDraft(field.key, event.target.value) },
+              'aria-label': field.label
+            })
+        )),
         h('div', { style: styles.saveRow },
           h('button', { type: 'button', style: styles.button(true), disabled: saving === true, onClick: onSave },
             saving === true ? '保存中…' : '保存参数'),
@@ -335,7 +347,7 @@ window.__ModuleLoader__.load({
       const entries = access !== null && typeof access === 'object' && Array.isArray(access.entries)
         ? access.entries
         : []
-      return h('div', { style: styles.card },
+      return h('div', { className: 'dsh-sql-section' },
         h('div', { style: styles.cardHead },
           h('h4', { style: styles.cardTitle },
             '已授权连接',
@@ -354,35 +366,29 @@ window.__ModuleLoader__.load({
           : entries.length === 0
             ? h('div', { style: styles.empty },
               '白名单为空。经审批的 sql_access remember 后，连接会出现在这里，下次打开时跳过审批卡片。')
-            : h('div', { style: styles.table },
-              h('div', { style: { ...styles.tableRow, borderBottom: '1px solid ' + palette.strongBorder } },
-                h('span', { style: styles.headerCell }, '驱动'),
-                h('span', { style: styles.headerCell }, '目标'),
-                h('span', { style: styles.headerCell }, '添加时间'),
-                h('span', { style: styles.headerCell }, '备注'),
-                h('span', { style: styles.headerCell }, 'Hash'),
-                h('span', { style: styles.headerCell }, '操作')
-              ),
+            : h('div', { className: 'dsh-sql-access-list' },
               entries.map((entry) => {
                 const hash = typeof entry?.hash === 'string' ? entry.hash : ''
                 const busy = removing !== '' && removing === hash
-                return h('div', { key: hash !== '' ? hash : JSON.stringify(entry), style: styles.tableRow },
-                  h('span', { style: styles.cell, title: String(entry?.driver ?? '') },
-                    h('span', { style: styles.badge }, String(entry?.driver ?? '—'))),
-                  h('span', { style: styles.cell, title: String(entry?.target ?? '') }, String(entry?.target ?? '—')),
-                  h('span', { style: styles.mutedCell }, formatAddedAt(entry?.addedAt)),
-                  h('span', { style: styles.mutedCell, title: String(entry?.note ?? '') },
-                    entry?.note === undefined || entry?.note === null || String(entry.note) === ''
-                      ? '—'
-                      : String(entry.note)),
-                  h('span', { style: styles.monoCell, title: hash }, shortHash(hash)),
-                  h('span', null,
+                const target = entry?.target === undefined || entry?.target === null ? '—' : String(entry.target)
+                const note = entry?.note === undefined || entry?.note === null || String(entry.note) === ''
+                  ? '—'
+                  : String(entry.note)
+                return h('div', { key: hash !== '' ? hash : JSON.stringify(entry), className: 'dsh-sql-access-row' },
+                  h('div', { className: 'dsh-sql-access-main' },
+                    h('span', { style: styles.badge }, String(entry?.driver ?? '—')),
+                    h('span', { className: 'dsh-sql-access-target', title: target }, target),
                     h('button', {
                       type: 'button',
                       style: styles.dangerButton,
                       disabled: removing !== '',
                       onClick: () => { if (typeof onRemove === 'function') onRemove(hash) }
-                    }, busy ? '移除中…' : '移除'))
+                    }, busy ? '移除中' : '移除')
+                  ),
+                  h('div', { className: 'dsh-sql-access-meta' },
+                    formatAddedAt(entry?.addedAt) + ' · ' + note + ' · ',
+                    h('span', { className: 'dsh-sql-mono', title: hash }, shortHash(hash))
+                  )
                 )
               })
             ),
@@ -601,6 +607,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
+        installStyles()
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: SECTION_ID,
