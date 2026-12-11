@@ -90,7 +90,7 @@ MySQL 开启 binary log 时，非 SUPER 账号创建触发器需要服务器设�
 - `sql_query` 支持 `explain: true`（SQLite `EXPLAIN QUERY PLAN`、MySQL `EXPLAIN`、PostgreSQL `EXPLAIN (FORMAT JSON)`）；只读检查针对内层语句。
 - `sql_script import` 支持 `format: csv`（按扩展名推断；RFC4180，首行表头，空字段为 NULL）。
 - MySQL / PostgreSQL 的 `sql_schema` 支持 `*` → `%`、`%`/`_` LIKE。
-- `sql_script dump`：SQLite 支持 schema/data/all；MySQL 支持 schema-only（`SHOW CREATE TABLE`），data/all 会拒绝；PostgreSQL 仍不支持 dump。
+- `sql_script dump`：SQLite 支持 schema/data/all；MySQL 支持 schema-only（`SHOW CREATE TABLE`），PostgreSQL 支持 schema-only（`pg_attribute` + 主键，不含其他索引/外键/序列/触发器）；MySQL/PG 的 data/all 会拒绝。
 
 ## 各驱动能力
 
@@ -98,7 +98,7 @@ MySQL 开启 binary log 时，非 SUPER 账号创建触发器需要服务器设�
 | --- | --- | --- | --- |
 | 查询 / 执行 / schema | ✅ | ✅ | ✅ |
 | `sql_script` apply / export / import | ✅ | ✅ | ✅ |
-| `sql_script` dump | ✅ | ✅（schema-only） | — |
+| `sql_script` dump | ✅ | ✅（schema-only） | ✅（schema-only） |
 | vacuum | ✅ | — | ✅ |
 | analyze / optimize | ✅ | ✅ | ✅ |
 | integrity_check | ✅ | ✅（CHECK TABLE） | — |
