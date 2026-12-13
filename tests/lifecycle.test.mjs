@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { describeIdentity, hashIdentity } from '../lib/access.js'
-import { createHarness } from './helpers.mjs'
+import { listEntryRow } from '../lib/instances.js'
+import { assertLosslessJson, createHarness } from './helpers.mjs'
 
 test('create opens a SQLite instance after one approval', async () => {
   const harness = createHarness()
@@ -31,6 +32,27 @@ test('sql_status lists open instances and the access file', async () => {
   } finally {
     harness.cleanup()
   }
+})
+
+test('sql_status rows omit undefined driver facts for a strict snapshot', () => {
+  const base = {
+    id: 'sql-7',
+    driver: 'postgresql',
+    target: 'postgresql://db.local:5432/app',
+    label: 'postgresql · postgresql://db.local:5432/app',
+    openedAt: '2026-12-13T00:00:00.000Z',
+    hash: 'a'.repeat(64),
+  }
+  // PostgreSQL and MySQL connections have no rawTarget: DSH 0.3.0 rejects the
+  // resulting `undefined` before it ever reaches JSON.stringify.
+  const postgres = listEntryRow({ ...base, rawTarget: undefined }, true)
+  assert.equal('rawTarget' in postgres, false)
+  assert.equal(JSON.stringify(postgres).includes('undefined'), false)
+  assertLosslessJson(postgres, 'sql_status.instances[0]')
+
+  const sqlite = listEntryRow({ ...base, driver: 'sqlite', rawTarget: 'C:/work/test.db' }, false)
+  assert.equal(sqlite.rawTarget, 'C:/work/test.db')
+  assert.equal(sqlite.whitelisted, false)
 })
 
 test('remember then reopen needs no approval', async () => {
