@@ -117,7 +117,7 @@ async function callRoute(harness, path, options = {}) {
 /**
  * Build a scope that captures exact routes, plus an optional settings store.
  *
- * @param {{ rejection?: number, entries?: object[], rawConfig?: object }} options - fake wiring.
+ * @param {{ rejection?: number, connection?: object, entries?: object[], rawConfig?: object }} options - fake wiring.
  */
 function createHarness(options = {}) {
   const routes = new Map()
@@ -135,6 +135,7 @@ function createHarness(options = {}) {
   }
   const ctx = {
     get() {
+      if (options.connection !== undefined) return options.connection
       if (options.rejection === undefined) return undefined
       return { requestRejection: () => options.rejection }
     }
@@ -216,6 +217,82 @@ test('a rejected connection.requestRejection yields 403', async () => {
     const result = await callRoute(harness, ACCESS_PATH)
     assert.equal(result.status, 403)
     assert.deepEqual(result.json(), { error: 'forbidden' })
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('a refused DSH 0.3.0 connection.admit yields its status', async () => {
+  const harness = createHarness({ connection: { admit: () => ({ rejection: 403 }) } })
+  try {
+    const result = await callRoute(harness, ACCESS_PATH)
+    assert.equal(result.status, 403)
+    assert.deepEqual(result.json(), { error: 'forbidden' })
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('an admitted DSH 0.3.0 peer passes and the route answers', async () => {
+  const harness = createHarness({ connection: { admit: () => ({ peer: { id: 'p1' } }) } })
+  try {
+    const result = await callRoute(harness, ACCESS_PATH)
+    assert.equal(result.status, 200)
+    assert.equal(result.json().count, 2)
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('connection.admit wins over the legacy requestRejection helper', async () => {
+  let legacyCalls = 0
+  const harness = createHarness({
+    connection: {
+      admit: () => ({ peer: { id: 'p1' } }),
+      requestRejection: () => {
+        legacyCalls += 1
+        return 403
+      }
+    }
+  })
+  try {
+    const result = await callRoute(harness, ACCESS_PATH)
+    assert.equal(result.status, 200)
+    assert.equal(legacyCalls, 0)
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('a throwing connection.admit fails closed with 403', async () => {
+  const harness = createHarness({ connection: { admit: () => { throw new Error('boom') } } })
+  try {
+    const result = await callRoute(harness, ACCESS_PATH)
+    assert.equal(result.status, 403)
+    assert.deepEqual(result.json(), { error: 'forbidden' })
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('a 503 connection.admit rejection is surfaced as unavailable', async () => {
+  const harness = createHarness({ connection: { admit: () => ({ rejection: 503 }) } })
+  try {
+    const result = await callRoute(harness, ACCESS_PATH)
+    assert.equal(result.status, 503)
+    assert.deepEqual(result.json(), { error: 'unavailable' })
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('a connection service without an admission API fails closed', async () => {
+  const harness = createHarness({ connection: {} })
+  try {
+    const bare = await callRoute(harness, ACCESS_PATH)
+    assert.equal(bare.status, 403)
+    const local = await callRoute(harness, ACCESS_PATH, { headers: { origin: 'http://127.0.0.1:4945' } })
+    assert.equal(local.status, 403)
   } finally {
     harness.cleanup()
   }
@@ -316,7 +393,7 @@ test('admission falls back to a loopback origin rule without a connection servic
     assert.equal(local.status, 200)
     const opaque = await callRoute(harness, ACCESS_PATH, { headers: { origin: 'null' } })
     assert.equal(opaque.status, 200)
-    // The real deployment composes `connection.requestRejection`, which admits
+    // The real deployment composes `connection.admit`, which admits
     // the desktop page; this fallback only knows plain URLs and a non-loopback
     // host such as `dsh-app://app` stays refused.
     const appUrl = await callRoute(harness, ACCESS_PATH, { headers: { origin: 'dsh-app://app' } })
