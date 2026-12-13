@@ -233,6 +233,13 @@ test('a refused DSH 0.3.0 connection.admit yields its status', async () => {
   }
 })
 
+test('a carrier-admitted Peer bypasses connection.admit()', () => {
+  // 0.3's webServer already admitted the route and passes its Peer; re-asking
+  // admit() on the raw request is what produced the settings-page 403.
+  const ctx = { get: () => ({ admit: () => ({ rejection: 403 }) }) }
+  assert.equal(admitted(ctx, { headers: {} }, {}, { id: 'p1' }), true)
+})
+
 test('an admitted DSH 0.3.0 peer passes and the route answers', async () => {
   const harness = createHarness({ connection: { admit: () => ({ peer: { id: 'p1' } }) } })
   try {
