@@ -22,6 +22,10 @@
 
 每个工具都必填 `description`（一行，说明实例与本次目的），会显示在会话行并在结果里回显。
 
+## ToolView
+
+13 个工具都注册了 `tool.call.toolview` 的 keyed 自定义行：折叠时用官方 `DisclosureRow` 显示图标、中英文标题与上下文摘要（实例、操作、SQL 片段或目标），展开后显示输入（SQL 语句含 `-- params`，其余为格式化 JSON）与输出（去掉回显的 reason，JSON 行自动缩进），并带官方 Inspect 按钮；运行中 / 成功 / 失败 / 停止沿用宿主行状态。UI 复用 `@deepseek-ai/dsh-client-ui-primitives`，该包缺失时退回纯文本行。
+
 ## 打开实例
 
 `sql_lifespan_control` 的 `op` 为 `open` 或 `create` 时，`driver` 决定参数：
@@ -163,7 +167,7 @@ dsh plugin install link:D:/path/to/dsh-sql
 ## 测试
 
 ```powershell
-node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs tests/drivers.test.mjs tests/triggers.test.mjs tests/activity.test.mjs tests/transaction.test.mjs tests/table.test.mjs tests/routine.test.mjs tests/enhancements.test.mjs
+node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs tests/drivers.test.mjs tests/triggers.test.mjs tests/activity.test.mjs tests/transaction.test.mjs tests/table.test.mjs tests/routine.test.mjs tests/enhancements.test.mjs tests/access-routes.test.mjs tests/client-render.test.mjs tests/toolview.test.mjs tests/disconnect.test.mjs
 ```
 
 自动化测试不启动真实 MySQL / PostgreSQL：SQLite 走完整端到端，MySQL/PG 的 SQL 生成、schema、explain、dump 用纯函数与 mock 连接覆盖；真实容器验收由开发者在本地手工执行（本仓库开发时用 Docker MySQL 8.0 / PostgreSQL 16 做过）。
@@ -171,6 +175,8 @@ node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs 
 ## 目录
 
 - `index.js`：插件入口、scope、实例管理器
+- `client.js`：设置页（常规 / 白名单）与 13 个工具的 ToolView
+- `lib/settings-store.js`、`lib/access-routes.js`：运行参数 JSON 存储与设置页 Host 路由
 - `lib/access.js`：身份 hash、审批、白名单、密码
 - `lib/instances.js`：实例注册表
 - `lib/tools.js`：核心工具与注册接线（lifespan/access/status/query/exec/schema/script/admin/trigger）

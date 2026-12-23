@@ -23,6 +23,29 @@ window.__ModuleLoader__.load({
     const useEffect = typeof React.useEffect === 'function' ? React.useEffect : () => {}
     const useRef = typeof React.useRef === 'function' ? React.useRef : (initial) => ({ current: initial })
 
+    /** React.memo / forwardRef components are objects, not functions. */
+    function primitiveComponent(value) {
+      return typeof value === 'function' || (typeof value === 'object' && value !== null)
+    }
+
+    // Official ToolView atoms (disclosure row, inspect button, icons). The
+    // package may expose them at the root or the /client subpath; keep an empty
+    // bag when the host cannot resolve it so the plain fallback still renders.
+    let Primitives = {}
+    try {
+      Primitives = require('@deepseek-ai/dsh-client-ui-primitives') || {}
+    } catch {
+      // Keep the empty bag.
+    }
+    if (!primitiveComponent(Primitives.DisclosureRow)) {
+      try {
+        const clientPrimitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
+        if (primitiveComponent(clientPrimitives?.DisclosureRow)) Primitives = clientPrimitives
+      } catch {
+        // No /client subpath: keep the root bag.
+      }
+    }
+
     /** Route prefix owned by the Host half. */
     const API = '/dsh-sql/api'
 
@@ -604,10 +627,598 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /* ------------------------------------------------------------------ */
+    /* ToolViews (tool.call.toolview keyed slot)                           */
+    /* ------------------------------------------------------------------ */
+
+    /** Chinese ToolView strings. Settings labels stay in their own constants. */
+    const TOOLVIEW_ZH = {
+      'tv.title.sql_lifespan_control': 'SQL 连接',
+      'tv.title.sql_access': 'SQL 白名单',
+      'tv.title.sql_status': 'SQL 状态',
+      'tv.title.sql_query': 'SQL 查询',
+      'tv.title.sql_exec': 'SQL 执行',
+      'tv.title.sql_schema': '表结构',
+      'tv.title.sql_admin': 'SQL 维护',
+      'tv.title.sql_script': 'SQL 脚本',
+      'tv.title.sql_trigger': '触发器',
+      'tv.title.sql_activity': '会话活动',
+      'tv.title.sql_transaction': 'SQL 事务',
+      'tv.title.sql_table': '表操作',
+      'tv.title.sql_routine': 'SQL 例程',
+      'tv.input': '输入',
+      'tv.sql': 'SQL',
+      'tv.output': '输出',
+      'tv.preparing': '准备中…',
+      'tv.inspect': '检查',
+      'tv.allTables': '全部表',
+      'tv.more': '…还有 {count} 个字符未显示',
+      'tv.statusPreparing': '准备中',
+      'tv.statusRunning': '运行中',
+      'tv.statusError': '失败',
+      'tv.statusStopped': '已停止'
+    }
+
+    /** English ToolView strings. */
+    const TOOLVIEW_EN = {
+      'tv.title.sql_lifespan_control': 'SQL Connection',
+      'tv.title.sql_access': 'SQL Whitelist',
+      'tv.title.sql_status': 'SQL Status',
+      'tv.title.sql_query': 'SQL Query',
+      'tv.title.sql_exec': 'SQL Exec',
+      'tv.title.sql_schema': 'Schema',
+      'tv.title.sql_admin': 'SQL Admin',
+      'tv.title.sql_script': 'SQL Script',
+      'tv.title.sql_trigger': 'Triggers',
+      'tv.title.sql_activity': 'Server Sessions',
+      'tv.title.sql_transaction': 'SQL Transaction',
+      'tv.title.sql_table': 'Table DDL',
+      'tv.title.sql_routine': 'SQL Routine',
+      'tv.input': 'Input',
+      'tv.sql': 'SQL',
+      'tv.output': 'Output',
+      'tv.preparing': 'Preparing…',
+      'tv.inspect': 'Inspect',
+      'tv.allTables': 'all tables',
+      'tv.more': '… {count} more characters not shown',
+      'tv.statusPreparing': 'Preparing',
+      'tv.statusRunning': 'Running',
+      'tv.statusError': 'Failed',
+      'tv.statusStopped': 'Stopped'
+    }
+
+    /** Translator used when the locale service is unavailable (or in tests). */
+    function fallbackTv(key, params) {
+      const value = TOOLVIEW_ZH[key] ?? key
+      if (params === undefined || params === null) return value
+      return value.replace(/\{(\w+)\}/g, (match, name) => (params[name] === undefined ? match : String(params[name])))
+    }
+
+    const TOOLVIEW_MAX_PREVIEW = 24000
+
+    /** Shorten a display value with an ellipsis; never returns non-strings. */
+    function tvShort(value, max) {
+      if (typeof value !== 'string') return ''
+      const text = value.trim()
+      if (max === undefined || text.length <= max) return text
+      return text.slice(0, Math.max(1, max - 1)).trimEnd() + '…'
+    }
+
+    /** Join summary parts with a middle dot, dropping empty ones. */
+    function tvJoin(parts) {
+      return (Array.isArray(parts) ? parts : []).filter((part) => typeof part === 'string' && part.trim() !== '').join(' · ')
+    }
+
+    /** Collapse whitespace so a multi-line SQL statement fits one summary line. */
+    function tvSnippet(value, max) {
+      if (typeof value !== 'string') return ''
+      return tvShort(value.replace(/\s+/g, ' '), max)
+    }
+
+    /** Result blocks are ToolResultNode ({ kind: 'tool-result' }), not a phase field. */
+    function tvIsResult(block) {
+      return !!block && (block.kind === 'tool-result' || block.phase === 'result')
+    }
+
+    /** Derive the visual state the same way the official rows do. */
+    function tvState(block) {
+      if (!block || typeof block !== 'object') return 'preparing'
+      if (block.phase === 'preparing') return 'preparing'
+      if (block.phase === 'start') return 'running'
+      if (tvIsResult(block)) {
+        if (block.error && block.error.code === 'interrupted') return 'stopped'
+        const stopped = block.meta !== null && typeof block.meta === 'object' && !Array.isArray(block.meta) && block.meta.stopped === true
+        return block.isError === true || stopped ? 'error' : 'ok'
+      }
+      return 'preparing'
+    }
+
+    /** Raw JSON arguments text at the current stage (start or settled result). */
+    function tvRawArgs(block) {
+      if (!block || typeof block !== 'object') return null
+      if (block.phase === 'start' && typeof block.argsRaw === 'string') return block.argsRaw
+      if (tvIsResult(block)) {
+        if (block.call && typeof block.call.argsRaw === 'string') return block.call.argsRaw
+      }
+      return null
+    }
+
+    /** Parse the arguments object, falling back to the PartialArguments facade. */
+    function tvArgs(block) {
+      const raw = tvRawArgs(block)
+      if (typeof raw === 'string') {
+        try {
+          const parsed = JSON.parse(raw)
+          if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+        } catch {
+          // Fall through to the facade.
+        }
+      }
+      const args = block && (block.args || (block.call ? block.call.args : undefined))
+      if (args && typeof args.keys === 'function') {
+        try {
+          const value = {}
+          for (const key of args.keys()) {
+            const field = args.value(key)
+            if (field !== undefined) value[key] = field
+          }
+          return value
+        } catch {
+          return {}
+        }
+      }
+      return {}
+    }
+
+    /** Text content of a settled tool result, or null. */
+    function tvRawOutput(block) {
+      if (!tvIsResult(block)) return null
+      const content = block.content
+      if (typeof content === 'string') return content.length > 0 ? content : null
+      if (!Array.isArray(content)) return null
+      const pieces = []
+      for (const part of content) {
+        if (typeof part === 'string') pieces.push(part)
+        else if (part && typeof part === 'object') {
+          if (part.type === 'text' && typeof part.text === 'string') pieces.push(part.text)
+          else if (part.type === 'image') pieces.push('[image]')
+          else if (part.type !== 'text' && typeof part.text === 'string') pieces.push(part.text)
+        }
+      }
+      const text = pieces.join('\n')
+      return text.length > 0 ? text : null
+    }
+
+    /** First non-empty line, shortened for an error summary. */
+    function tvFirstLine(text) {
+      if (typeof text !== 'string') return ''
+      const line = text.split(/\r?\n/).map((part) => part.trim()).find((part) => part !== '')
+      return line ? tvShort(line, 120) : ''
+    }
+
+    /** Pretty-print a JSON text; non-JSON text is returned unchanged. */
+    function tvPretty(raw) {
+      if (typeof raw !== 'string') return ''
+      try {
+        const parsed = JSON.parse(raw)
+        const pretty = JSON.stringify(parsed, null, 2)
+        return typeof pretty === 'string' ? pretty : raw
+      } catch {
+        return raw
+      }
+    }
+
+    /** Text shown for the input section of SQL-bearing tools. */
+    function tvSqlInput(args) {
+      let text = typeof args.sql === 'string' ? args.sql.trim() : ''
+      if (args.params !== undefined && args.params !== null) {
+        let params
+        try {
+          params = JSON.stringify(args.params)
+        } catch {
+          params = String(args.params)
+        }
+        text += '\n\n-- params: ' + params
+      }
+      return text
+    }
+
+    /**
+     * Human-readable result text: drop the trailing echoed reason, then pretty
+     * print any JSON array/object lines (rows, schema objects, status payloads)
+     * so a result is readable without opening the raw trajectory.
+     */
+    function tvFormatOutput(raw) {
+      if (typeof raw !== 'string') return ''
+      const body = raw.replace(/\nreason: [\s\S]*$/, '')
+      const lines = body.split(/\r?\n/)
+      const out = []
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (trimmed.length > 1 && ((trimmed.startsWith('[{') && trimmed.endsWith('}]')) || (trimmed.startsWith('{') && trimmed.endsWith('}')) || trimmed === '[]')) {
+          try {
+            out.push(JSON.stringify(JSON.parse(trimmed), null, 2))
+            continue
+          } catch {
+            // Not JSON after all: keep the original line.
+          }
+        }
+        out.push(line)
+      }
+      return out.join('\n')
+    }
+
+    /** Cap a preview and tell the reader how much was omitted. */
+    function tvCap(text, t) {
+      if (typeof text !== 'string') return null
+      if (text.length <= TOOLVIEW_MAX_PREVIEW) return text
+      return text.slice(0, TOOLVIEW_MAX_PREVIEW) + '\n' + t('tv.more', { count: text.length - TOOLVIEW_MAX_PREVIEW })
+    }
+
+    /** Per-tool title/icon and the one-line context summary. */
+    const TOOLVIEW_SPECS = {
+      sql_lifespan_control: {
+        icon: 'IconDataOutlineRegular',
+        summary(args, block) {
+          const op = typeof args.op === 'string' ? args.op.trim() : ''
+          const parts = [op]
+          if (op === 'open' || op === 'create') {
+            parts.push(typeof args.driver === 'string' ? args.driver : '')
+            parts.push(tvShort(String(args.file ?? args.baseUrl ?? args.database ?? ''), 54))
+            const out = tvRawOutput(block)
+            const match = typeof out === 'string' ? /\bas (sql-\d+)\b/.exec(out) : null
+            if (match) parts.push('→ ' + match[1])
+          } else if (op === 'close') {
+            parts.push(typeof args.id === 'string' ? args.id : '')
+          }
+          return tvJoin(parts)
+        }
+      },
+      sql_access: {
+        icon: 'IconShieldOutlineRegular',
+        summary(args) {
+          return tvJoin([
+            typeof args.op === 'string' ? args.op : '',
+            typeof args.instance === 'string' ? args.instance : '',
+            typeof args.hash === 'string' ? tvShort(args.hash, 12) : ''
+          ])
+        }
+      },
+      sql_status: {
+        icon: 'IconGaugeOutlineRegular',
+        summary(_args, block) {
+          return tvShort(tvFirstLine(tvRawOutput(block)), 96)
+        }
+      },
+      sql_query: {
+        icon: 'IconSearchOutlineRegular',
+        sql: true,
+        summary(args) {
+          return tvJoin([tvShort(String(args.instance ?? ''), 24), tvSnippet(args.sql, 110)])
+        }
+      },
+      sql_exec: {
+        icon: 'IconPlayOutlineRegular',
+        sql: true,
+        summary(args) {
+          return tvJoin([tvShort(String(args.instance ?? ''), 24), tvSnippet(args.sql, 110)])
+        }
+      },
+      sql_schema: {
+        icon: 'IconDataOutlineRegular',
+        summary(args, _block, t) {
+          return tvJoin([
+            tvShort(String(args.instance ?? ''), 24),
+            typeof args.table === 'string' && args.table.trim() !== '' ? tvShort(args.table, 48) : t('tv.allTables')
+          ])
+        }
+      },
+      sql_admin: {
+        icon: 'IconSlidersTwoOutlineRegular',
+        summary(args) {
+          return tvJoin([tvShort(String(args.instance ?? ''), 24), typeof args.op === 'string' ? args.op : '', tvShort(String(args.table ?? ''), 40)])
+        }
+      },
+      sql_script: {
+        icon: 'IconDownloadOutlineRegular',
+        summary(args) {
+          const file = tvShort(String(args.file ?? ''), 44)
+          const target = typeof args.table === 'string' && args.table !== '' ? '→ ' + args.table : ''
+          return tvJoin([
+            tvShort(String(args.instance ?? ''), 24),
+            typeof args.op === 'string' ? args.op : '',
+            [file, target].filter(Boolean).join(' '),
+            typeof args.include === 'string' ? '(' + args.include + ')' : ''
+          ])
+        }
+      },
+      sql_trigger: {
+        icon: 'IconAlarmClockOutlineRegular',
+        summary(args) {
+          const op = typeof args.op === 'string' ? args.op : ''
+          if (op === 'raw') return tvJoin([tvShort(String(args.instance ?? ''), 24), 'raw', tvSnippet(args.sql, 100)])
+          return tvJoin([
+            tvShort(String(args.instance ?? ''), 24),
+            op,
+            typeof args.name === 'string' ? args.name : '',
+            typeof args.table === 'string' && args.table !== args.name ? 'on ' + args.table : ''
+          ])
+        }
+      },
+      sql_activity: {
+        icon: 'IconClockOutlineRegular',
+        summary(args) {
+          const op = typeof args.op === 'string' ? args.op : ''
+          return tvJoin([
+            tvShort(String(args.instance ?? ''), 24),
+            op,
+            op === 'kill' && (typeof args.id === 'number' || typeof args.id === 'string') ? '#' + args.id : '',
+            args.terminate === true ? 'terminate' : ''
+          ])
+        }
+      },
+      sql_transaction: {
+        icon: 'IconBranchOutlineRegular',
+        summary(args) {
+          return tvJoin([
+            tvShort(String(args.instance ?? ''), 24),
+            typeof args.op === 'string' ? args.op : '',
+            typeof args.name === 'string' ? args.name : ''
+          ])
+        }
+      },
+      sql_table: {
+        icon: 'IconFlatListOutlineRegular',
+        summary(args) {
+          const op = typeof args.op === 'string' ? args.op : ''
+          if (op === 'raw') return tvJoin([tvShort(String(args.instance ?? ''), 24), 'raw', tvSnippet(args.sql, 100)])
+          return tvJoin([
+            tvShort(String(args.instance ?? ''), 24),
+            op,
+            typeof args.name === 'string' ? args.name : '',
+            typeof args.table === 'string' && args.table !== args.name ? 'on ' + args.table : ''
+          ])
+        }
+      },
+      sql_routine: {
+        icon: 'IconSkillOutlineRegular',
+        summary(args) {
+          const op = typeof args.op === 'string' ? args.op : ''
+          if (op === 'raw') return tvJoin([tvShort(String(args.instance ?? ''), 24), 'raw', tvSnippet(args.sql, 100)])
+          return tvJoin([
+            tvShort(String(args.instance ?? ''), 24),
+            op,
+            typeof args.name === 'string' ? args.name : '',
+            typeof args.arguments === 'string' && args.arguments.trim() !== '' ? '(' + tvShort(args.arguments, 36) + ')' : ''
+          ])
+        }
+      }
+    }
+
+    const TOOLVIEW_NAMES = Object.keys(TOOLVIEW_SPECS)
+    for (const toolName of TOOLVIEW_NAMES) TOOLVIEW_SPECS[toolName].name = toolName
+
+    /** Pure render model for one SQL ToolView; React below only maps it to elements. */
+    function sqlToolviewModel(block, spec, t) {
+      const tr = typeof t === 'function' ? t : fallbackTv
+      const state = tvState(block)
+      const args = tvArgs(block)
+      const rawArgs = tvRawArgs(block)
+      const rawOutput = tvRawOutput(block)
+      const name = (spec && spec.name) || (block && block.name) || ''
+      const title = tr('tv.title.' + name)
+      let summary = ''
+      try {
+        summary = spec && typeof spec.summary === 'function' ? spec.summary(args, block, tr) || '' : ''
+      } catch {
+        summary = ''
+      }
+      const errorSummary = state === 'error' ? tvFirstLine(rawOutput) : ''
+      let summaryText = errorSummary || tvShort(String(summary).trim(), 180)
+      if (summaryText === '') summaryText = state === 'preparing' ? tr('tv.preparing') : title
+
+      let inputText = null
+      let inputLabelKey = 'tv.input'
+      if (typeof args.sql === 'string' && (spec.sql === true || args.op === 'raw')) {
+        inputText = tvSqlInput(args)
+        inputLabelKey = 'tv.sql'
+      } else if (rawArgs !== null) {
+        inputText = tvPretty(rawArgs)
+      }
+      const outputText = rawOutput === null ? null : tvFormatOutput(rawOutput)
+      const statusKey = state === 'preparing' ? 'tv.statusPreparing'
+        : state === 'running' ? 'tv.statusRunning'
+          : state === 'error' ? 'tv.statusError'
+            : state === 'stopped' ? 'tv.statusStopped'
+              : null
+      return {
+        state,
+        title,
+        titleKey: 'tv.title.' + name,
+        running: state === 'preparing' || state === 'running',
+        summaryText,
+        expandable: state !== 'preparing' && (inputText !== null || outputText !== null),
+        inputLabelKey,
+        inputText: inputText === null ? null : tvCap(inputText, tr),
+        outputText: outputText === null ? null : tvCap(outputText, tr),
+        statusKey
+      }
+    }
+
+    const TOOLVIEW_CSS = [
+      '.sql-tv-root{display:flex;flex-direction:column;min-width:0}',
+      '.sql-tv-title{font-weight:400}',
+      '.sql-tv-sep{flex:none;width:2px;height:2px;border-radius:1px;margin:0 8px;background:var(--dsw-alias-label-caption)}',
+      '.sql-tv-summary{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--dsh-content-font-size-secondary,13px);line-height:calc(24px + var(--dsh-content-font-delta,0px))}',
+      '.sql-tv-error{color:var(--dsw-alias-state-error-primary)}',
+      '.sql-tv-stopped{color:var(--dsw-alias-state-warn-label)}',
+      '.sql-tv-body{display:flex;flex-direction:column}',
+      '.sql-tv-io{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:14px;margin:4px 0 4px 4px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-markdown-code-block);font:var(--dsw-font-markdown-code-block-small)}',
+      '.sql-tv-section{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;align-items:baseline;padding:12px 16px;max-height:220px;overflow-y:auto}',
+      '.sql-tv-section::-webkit-scrollbar-thumb{border:2px solid transparent;background-clip:padding-box;border-radius:var(--dsw-radius-sm)}',
+      '.sql-tv-section::-webkit-scrollbar-track{margin:6px 0}',
+      '.sql-tv-label{position:sticky;top:0;align-self:start;color:var(--dsw-alias-label-caption)}',
+      '.sql-tv-divider{grid-column:1 / -1;height:0.5px;background:var(--dsw-alias-border-l2)}',
+      '.sql-tv-text{min-width:0;white-space:pre-wrap;word-break:break-word;color:var(--dsw-alias-label-secondary)}',
+      '.sql-tv-text[data-error]{color:var(--dsw-alias-state-error-primary)}',
+      '.sql-tv-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}'
+    ].join('\n')
+
+    /** Inject the ToolView stylesheet once; no-op outside a browser. */
+    function installToolviewStyles() {
+      if (typeof document === 'undefined' || document.head === undefined) return undefined
+      let element = document.getElementById('dsh-sql-toolview-style')
+      if (element === null) {
+        element = document.createElement('style')
+        element.id = 'dsh-sql-toolview-style'
+        document.head.appendChild(element)
+      }
+      element.textContent = TOOLVIEW_CSS
+      return () => {
+        if (element && element.parentNode) element.parentNode.removeChild(element)
+      }
+    }
+
+    /** Keyed SQL ToolView: official disclosure row + our input/output card. */
+    function SqlToolView(props) {
+      const disclosure = typeof props.useDisclosure === 'function' ? props.useDisclosure() : { expanded: false, toggle() {} }
+      const spec = props.spec || {}
+      const t = typeof props.t === 'function' ? props.t : fallbackTv
+      const block = props.block
+      const model = sqlToolviewModel(block, spec, t)
+      const open = Boolean(disclosure && disclosure.expanded) && model.expandable
+      const Icon = Primitives[spec.icon]
+      const icon = primitiveComponent(Icon) ? h(Icon, { size: 14 }) : null
+      const DisclosureRow = Primitives.DisclosureRow
+      const InspectButton = Primitives.InspectButton
+      const statusText = model.statusKey !== null ? t(model.statusKey) : null
+      const stateClass = model.state === 'error' ? ' sql-tv-error' : model.state === 'stopped' ? ' sql-tv-stopped' : ''
+      const collapsedContent = model.summaryText !== ''
+        ? h(
+          React.Fragment,
+          null,
+          h('span', { className: 'sql-tv-sep', 'data-shimmer-decoration': true, 'aria-hidden': true }),
+          h('span', { className: 'sql-tv-summary' + stateClass }, model.summaryText)
+        )
+        : null
+
+      if (!primitiveComponent(DisclosureRow)) {
+        return h(
+          'div',
+          { className: 'sql-tv-root', 'data-tool': props.toolName, 'data-state': model.state },
+          h('span', { className: 'sql-tv-title' }, model.title),
+          model.summaryText !== '' ? h('span', { className: 'sql-tv-summary' }, ' · ' + model.summaryText) : null
+        )
+      }
+
+      let expandedContent = null
+      if (open) {
+        const sections = []
+        if (model.inputText !== null) {
+          sections.push(h(
+            'div',
+            { key: 'input', className: 'sql-tv-section' },
+            h('span', { className: 'sql-tv-label' }, t(model.inputLabelKey)),
+            h('span', { className: 'sql-tv-text' }, model.inputText)
+          ))
+        }
+        if (model.inputText !== null && model.outputText !== null) {
+          sections.push(h('span', { key: 'divider', className: 'sql-tv-divider', 'aria-hidden': true }))
+        }
+        if (model.outputText !== null) {
+          sections.push(h(
+            'div',
+            { key: 'output', className: 'sql-tv-section' },
+            h('span', { className: 'sql-tv-label' }, t('tv.output')),
+            h('span', { className: 'sql-tv-text', 'data-error': model.state === 'error' || undefined }, model.outputText)
+          ))
+        }
+        expandedContent = h(
+          'div',
+          { className: 'sql-tv-body' },
+          h('div', { className: 'sql-tv-io' }, sections),
+          typeof props.inspect === 'function' && primitiveComponent(InspectButton)
+            ? h(InspectButton, { label: t('tv.inspect'), onClick: props.inspect })
+            : null
+        )
+      }
+
+      return h(
+        'div',
+        {
+          className: 'sql-tv-root',
+          'data-inspect-scope': true,
+          'data-tool': props.toolName,
+          'data-state': model.state
+        },
+        statusText !== null ? h('span', { className: 'sql-tv-visually-hidden' }, statusText) : null,
+        h(
+          DisclosureRow,
+          {
+            rowClassName: 'sql-tv-row',
+            leadingClassName: 'sql-tv-leading',
+            titleClassName: 'sql-tv-title',
+            icon,
+            title: model.title,
+            running: model.running,
+            open,
+            expandable: model.expandable,
+            expandOnRowClick: true,
+            keepContentWhenOpen: true,
+            onToggle: disclosure.toggle,
+            collapsedContent
+          },
+          expandedContent
+        )
+      )
+    }
+
     return {
       inject: ['slots'],
+      __sqlToolviewTest: {
+        TOOLVIEW_NAMES,
+        TOOLVIEW_SPECS,
+        TOOLVIEW_ZH,
+        TOOLVIEW_EN,
+        TOOLVIEW_CSS,
+        TOOLVIEW_MAX_PREVIEW,
+        sqlToolviewModel,
+        tvState,
+        tvArgs,
+        tvRawArgs,
+        tvRawOutput,
+        tvFormatOutput,
+        tvPretty,
+        tvShort,
+        tvSnippet,
+        tvSqlInput,
+        tvJoin,
+        tvFirstLine,
+        fallbackTv,
+        primitiveComponent,
+        SqlToolView
+      },
       apply(ctx) {
         installStyles()
+        if (typeof ctx.effect === 'function') {
+          ctx.effect(() => installToolviewStyles(), 'dsh-sql: toolview styles')
+        } else {
+          installToolviewStyles()
+        }
+        const locale = typeof ctx.get === 'function' ? ctx.get('locale') : undefined
+        if (locale !== undefined && typeof locale.register === 'function') {
+          const register = (id, dict) => {
+            const applyLocale = () => locale.register('dsh-sql', id, dict)
+            if (typeof ctx.effect === 'function') ctx.effect(applyLocale, 'dsh-sql: locale ' + id)
+            else applyLocale()
+          }
+          register('zh', { ...TOOLVIEW_ZH })
+          register('zh-CN', { ...TOOLVIEW_ZH })
+          register('en', { ...TOOLVIEW_EN })
+          register('en-US', { ...TOOLVIEW_EN })
+        }
+        const t = locale !== undefined && typeof locale.bind === 'function' ? locale.bind('dsh-sql') : fallbackTv
+
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: SECTION_ID,
@@ -621,6 +1232,25 @@ window.__ModuleLoader__.load({
           order: SECTION_ORDER,
           label: () => SECTION_LABEL
         }, SqlAccessIcon))
+
+        // One keyed ToolView per Host tool. These are our own keys (none is a
+        // built-in), so the default priority registers beside the generic row.
+        ctx.slots.inject('tool.call.toolview', () => {
+          const undo = []
+          for (const toolName of TOOLVIEW_NAMES) {
+            const spec = TOOLVIEW_SPECS[toolName]
+            undo.push(ctx.slots.register({
+              name: 'tool.call.toolview',
+              key: toolName
+            }, (props) => h(SqlToolView, { ...props, spec, t })))
+          }
+          return () => {
+            for (const handle of undo) {
+              if (typeof handle === 'function') handle()
+              else if (handle && typeof handle.dispose === 'function') handle.dispose()
+            }
+          }
+        })
 
         // Test seam: pure renderers and formatters, so a Node test can render
         // the page with a hook stub and check both tabs without a browser.
@@ -640,6 +1270,33 @@ window.__ModuleLoader__.load({
           }
         } catch {
           // No window (unusual embedding): the seam is optional.
+        }
+        try {
+          window.__DSH_SQL_TOOLVIEW_TEST__ = {
+            TOOLVIEW_NAMES,
+            TOOLVIEW_SPECS,
+            TOOLVIEW_ZH,
+            TOOLVIEW_EN,
+            TOOLVIEW_CSS,
+            TOOLVIEW_MAX_PREVIEW,
+            sqlToolviewModel,
+            tvState,
+            tvArgs,
+            tvRawArgs,
+            tvRawOutput,
+            tvFormatOutput,
+            tvPretty,
+            tvShort,
+            tvSnippet,
+            tvSqlInput,
+            tvJoin,
+            tvFirstLine,
+            fallbackTv,
+            primitiveComponent,
+            SqlToolView
+          }
+        } catch {
+          // No window: the seam is optional.
         }
       }
     }

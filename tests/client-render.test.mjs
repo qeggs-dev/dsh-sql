@@ -170,7 +170,12 @@ test('the settings page renders both tabs and switching shows each panel', async
         }
       }
     })
-    assert.equal(registered.length, 2)
+    assert.equal(registered.filter((entry) => entry.definition.name === 'settings.section').length, 1)
+    assert.equal(registered.filter((entry) => entry.definition.name === 'settings.section.icon').length, 1)
+    const toolviews = registered.filter((entry) => entry.definition.name === 'tool.call.toolview')
+    assert.equal(toolviews.length, 13)
+    assert.equal(new Set(toolviews.map((entry) => entry.definition.key)).size, 13)
+    assert.equal(registered.length, 15)
     const seam = globalThis.window.__DSH_SQL_ACCESS_TEST__
 
     /** Render the whole page, running its mount effect on the first pass. */
