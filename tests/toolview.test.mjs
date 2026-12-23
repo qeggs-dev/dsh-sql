@@ -74,7 +74,7 @@ function makePrimitives(React) {
 }
 
 /** Evaluate client.js in a sandbox and materialize its plugin object. */
-async function loadClientPlugin({ primitives } = {}) {
+async function loadClientPlugin({ primitives, rootEmpty = false, clientSubpath = true } = {}) {
   const source = await readFile(CLIENT_PATH, 'utf8')
   let registration
   const window = { __ModuleLoader__: { load(value) { registration = value } } }
@@ -82,16 +82,24 @@ async function loadClientPlugin({ primitives } = {}) {
   assert.equal(registration.id, '@qeggs-dev/dsh-sql')
   const React = makeReact()
   const stubPrimitives = primitives === true ? makePrimitives(React) : undefined
+  const requested = []
   const plugin = registration.factory((id) => {
+    requested.push(id)
     if (id === 'react') return React
     if (stubPrimitives !== undefined) {
-      if (id === '@deepseek-ai/dsh-client-ui-primitives') return stubPrimitives
-      if (id === '@deepseek-ai/dsh-client-ui-primitives/client') return stubPrimitives
+      if (id === '@deepseek-ai/dsh-client-ui-primitives/client') {
+        if (clientSubpath) return stubPrimitives
+        throw new Error('no ./client export in this host')
+      }
+      if (id === '@deepseek-ai/dsh-client-ui-primitives') {
+        // DSH 0.4: the bare root is the Host entry, which exports only apply().
+        return rootEmpty ? { apply() {} } : stubPrimitives
+      }
     }
     throw new Error('unexpected require: ' + id)
   })
   if (plugin.__sqlToolviewTest) window.__DSH_SQL_TOOLVIEW_TEST__ = plugin.__sqlToolviewTest
-  return { plugin, window, React }
+  return { plugin, window, React, requested }
 }
 
 /** Fake PartialArguments carrying the fields a call passes. */
@@ -222,6 +230,9 @@ test('client manifest orders official primitives before this bundle', async () =
   const client = manifest.dsh.client
   assert.equal(client.platform, 'web')
   assert.ok(Array.isArray(client.external))
+  // 0.4: the bare package id is the empty Host root; components live behind
+  // ./client, so both the exact request and its package-row alias are declared.
+  assert.ok(client.external.includes('@deepseek-ai/dsh-client-ui-primitives/client'))
   assert.ok(client.external.includes('@deepseek-ai/dsh-client-ui-primitives'))
   assert.ok(Array.isArray(client.inject))
   assert.ok(client.inject.includes('@deepseek-ai/dsh-client-ui-tool'))
@@ -538,4 +549,45 @@ test('without the primitives package the view falls back to a plain title + summ
   const root = findAll(tree, (node) => node.props['class'] === undefined && node.props['className'] === 'sql-tv-root')
   assert.equal(root.length, 1)
   assert.equal(findAll(tree, (node) => node.props['data-disclosure-row'] === 'true').length, 0)
+})
+
+test('DSH 0.4 layout: the empty Host root is skipped and ./client supplies the ToolView atoms', async () => {
+  // 0.4: the bare package id resolves to the empty Host entry ({ apply }); the
+  // browser components only live behind the ./client export.
+  const { plugin, requested } = await loadClientPlugin({ primitives: true, rootEmpty: true })
+  assert.deepEqual(
+    requested.filter((id) => id.includes('primitives')),
+    ['@deepseek-ai/dsh-client-ui-primitives/client']
+  )
+  const { registrations } = applyWithRecordedSlots(plugin)
+  const view = registrations.find((entry) => entry.spec.name === 'tool.call.toolview' && entry.spec.key === 'sql_query').component
+  const block = resultBlock(
+    'sql_query',
+    { instance: 'sql-2', sql: 'select id, name from users' },
+    'sql-2 [postgresql] db: 1 row(s)\ncolumns: id, name\n[{"id":7,"name":"Ada"}]\nreason: list users'
+  )
+  const tree = expand(view({ toolName: 'sql_query', block, useDisclosure: () => ({ expanded: true, toggle() {} }) }))
+  const text = textOf(tree)
+  assert.ok(text.includes('SQL 查询'))
+  assert.ok(text.includes('"name": "Ada"'))
+  assert.equal(findAll(tree, (node) => node.props['data-disclosure-row'] === 'true').length, 1)
+  assert.ok(findAll(tree, (node) => node.props['data-stub-icon'] === 'true').length >= 1)
+  assert.equal(findAll(tree, (node) => node.props['data-tool'] === 'sql_query' && node.props['data-state'] === 'ok').length, 1)
+})
+
+test('older hosts without the ./client subpath still resolve the bare primitives package', async () => {
+  const { plugin, requested } = await loadClientPlugin({ primitives: true, clientSubpath: false })
+  assert.deepEqual(
+    requested.filter((id) => id.includes('primitives')),
+    ['@deepseek-ai/dsh-client-ui-primitives/client', '@deepseek-ai/dsh-client-ui-primitives']
+  )
+  const { registrations } = applyWithRecordedSlots(plugin)
+  const view = registrations.find((entry) => entry.spec.name === 'tool.call.toolview' && entry.spec.key === 'sql_exec').component
+  const tree = expand(view({
+    toolName: 'sql_exec',
+    block: startBlock('sql_exec', { instance: 'sql-1', sql: 'create table t (n integer)' }),
+    useDisclosure: () => ({ expanded: true, toggle() {} })
+  }))
+  assert.ok(textOf(tree).includes('SQL 执行'))
+  assert.equal(findAll(tree, (node) => node.props['data-disclosure-row'] === 'true').length, 1)
 })

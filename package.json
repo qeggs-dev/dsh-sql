@@ -51,6 +51,7 @@
       "platform": "web",
       "immediately": true,
       "external": [
+        "@deepseek-ai/dsh-client-ui-primitives/client",
         "@deepseek-ai/dsh-client-ui-primitives"
       ],
       "inject": [

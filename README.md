@@ -24,7 +24,7 @@
 
 ## ToolView
 
-13 个工具都注册了 `tool.call.toolview` 的 keyed 自定义行：折叠时用官方 `DisclosureRow` 显示图标、中英文标题与上下文摘要（实例、操作、SQL 片段或目标），展开后显示输入（SQL 语句含 `-- params`，其余为格式化 JSON）与输出（去掉回显的 reason，JSON 行自动缩进），并带官方 Inspect 按钮；运行中 / 成功 / 失败 / 停止沿用宿主行状态。UI 复用 `@deepseek-ai/dsh-client-ui-primitives`，该包缺失时退回纯文本行。
+13 个工具都注册了 `tool.call.toolview` 的 keyed 自定义行：折叠时用官方 `DisclosureRow` 显示图标、中英文标题与上下文摘要（实例、操作、SQL 片段或目标），展开后显示输入（SQL 语句含 `-- params`，其余为格式化 JSON）与输出（去掉回显的 reason，JSON 行自动缩进），并带官方 Inspect 按钮；运行中 / 成功 / 失败 / 停止沿用宿主行状态。UI 复用 `@deepseek-ai/dsh-client-ui-primitives`：优先走 `./client` 子路径（DSH 0.4 起包根是空的 Host 入口，组件只在 `/client`），旧宿主回退到包根；两者都缺失时退回纯文本行。
 
 ## 打开实例
 

@@ -28,21 +28,26 @@ window.__ModuleLoader__.load({
       return typeof value === 'function' || (typeof value === 'object' && value !== null)
     }
 
-    // Official ToolView atoms (disclosure row, inspect button, icons). The
-    // package may expose them at the root or the /client subpath; keep an empty
-    // bag when the host cannot resolve it so the plain fallback still renders.
+    // Official ToolView atoms (disclosure row, inspect button, icons).
+    //
+    // Use the `./client` export first: the bare package root is the empty Host
+    // entry (`apply` only) in DSH 0.4, while the browser components live in the
+    // `./client` subpath. Older 0.3 hosts may only answer the bare package id,
+    // so fall back to it when the subpath is missing or has no DisclosureRow.
+    // Keep an empty bag when neither resolves, so the plain fallback renders.
     let Primitives = {}
     try {
-      Primitives = require('@deepseek-ai/dsh-client-ui-primitives') || {}
+      const clientPrimitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
+      if (primitiveComponent(clientPrimitives?.DisclosureRow)) Primitives = clientPrimitives
     } catch {
-      // Keep the empty bag.
+      // No /client subpath in this host: try the bare package id below.
     }
     if (!primitiveComponent(Primitives.DisclosureRow)) {
       try {
-        const clientPrimitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
-        if (primitiveComponent(clientPrimitives?.DisclosureRow)) Primitives = clientPrimitives
+        const rootPrimitives = require('@deepseek-ai/dsh-client-ui-primitives')
+        if (primitiveComponent(rootPrimitives?.DisclosureRow)) Primitives = rootPrimitives
       } catch {
-        // No /client subpath: keep the root bag.
+        // Keep the empty bag.
       }
     }
 
