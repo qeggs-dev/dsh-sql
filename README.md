@@ -170,7 +170,7 @@ dsh plugin install link:D:/path/to/dsh-sql
 node --test-isolation=none --test tests/lifecycle.test.mjs tests/query.test.mjs tests/drivers.test.mjs tests/triggers.test.mjs tests/activity.test.mjs tests/transaction.test.mjs tests/table.test.mjs tests/routine.test.mjs tests/enhancements.test.mjs tests/access-routes.test.mjs tests/client-render.test.mjs tests/toolview.test.mjs tests/disconnect.test.mjs
 ```
 
-自动化测试不启动真实 MySQL / PostgreSQL：SQLite 走完整端到端，MySQL/PG 的 SQL 生成、schema、explain、dump 用纯函数与 mock 连接覆盖；真实容器验收由开发者在本地手工执行（本仓库开发时用 Docker MySQL 8.0 / PostgreSQL 16 做过）。
+自动化测试不启动真实 MySQL / PostgreSQL：SQLite 走完整端到端，MySQL/PG 的 SQL 生成、schema、explain、dump 用纯函数与 mock 连接覆盖；真实容器验收由开发者在本地手工执行（本仓库开发时用 Docker MySQL 8.0 / PostgreSQL 16 做过）。完整的实机验收清单与 0.4.0-alpha.1 实测记录见 [docs/verification.md](docs/verification.md)。
 
 ## 目录
 
