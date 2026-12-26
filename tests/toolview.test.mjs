@@ -267,19 +267,19 @@ test('locale dictionaries cover every tool in Chinese and English', async () => 
 /* ------------------------------------------------------------------ */
 
 const SAMPLE_ARGS = {
-  sql_lifespan_control: { op: 'open', driver: 'sqlite', file: 'app.db' },
-  sql_access: { op: 'remember', instance: 'sql-2' },
-  sql_status: {},
-  sql_query: { instance: 'sql-2', sql: 'select 1' },
-  sql_exec: { instance: 'sql-2', sql: 'create table t (n integer)' },
-  sql_schema: { instance: 'sql-2' },
-  sql_admin: { instance: 'sql-2', op: 'analyze', table: 'items' },
-  sql_script: { instance: 'sql-2', op: 'import', file: 'items.csv', format: 'csv', table: 'items' },
-  sql_trigger: { instance: 'sql-2', op: 'create', name: 'items_ai', table: 'items' },
-  sql_activity: { instance: 'sql-2', op: 'list' },
-  sql_transaction: { instance: 'sql-2', op: 'begin' },
-  sql_table: { instance: 'sql-2', op: 'create', name: 'items' },
-  sql_routine: { instance: 'sql-2', op: 'list' }
+  sql_lifespan_control: { op: 'open', driver: 'sqlite', file: 'app.db', description: 'open the app database' },
+  sql_access: { op: 'remember', instance: 'sql-2', description: 'remember the analytics connection' },
+  sql_status: { description: 'list open SQL instances' },
+  sql_query: { instance: 'sql-2', sql: 'select 1', description: 'read active users' },
+  sql_exec: { instance: 'sql-2', sql: 'create table t (n integer)', description: 'create the items table' },
+  sql_schema: { instance: 'sql-2', description: 'inspect the schema' },
+  sql_admin: { instance: 'sql-2', op: 'analyze', table: 'items', description: 'analyze the items table' },
+  sql_script: { instance: 'sql-2', op: 'import', file: 'items.csv', format: 'csv', table: 'items', description: 'import items from CSV' },
+  sql_trigger: { instance: 'sql-2', op: 'create', name: 'items_ai', table: 'items', description: 'audit item inserts' },
+  sql_activity: { instance: 'sql-2', op: 'list', description: 'list server sessions' },
+  sql_transaction: { instance: 'sql-2', op: 'begin', description: 'begin a transaction' },
+  sql_table: { instance: 'sql-2', op: 'create', name: 'items', description: 'add an items table' },
+  sql_routine: { instance: 'sql-2', op: 'list', description: 'list PostgreSQL routines' }
 }
 
 test('every tool renders a model in preparing, start, result, error and stopped stages', async () => {
@@ -301,6 +301,7 @@ test('every tool renders a model in preparing, start, result, error and stopped 
     assert.equal(preparing.running, true, name)
     assert.equal(preparing.expandable, false, name)
     assert.equal(preparing.title, api.TOOLVIEW_ZH['tv.title.' + name], name)
+    assert.equal(preparing.summaryText, args.description, name)
 
     const started = api.sqlToolviewModel(startBlock(name, args), spec, tZh)
     assert.equal(started.state, 'running', name)
@@ -308,12 +309,14 @@ test('every tool renders a model in preparing, start, result, error and stopped 
     assert.equal(started.expandable, true, name)
     assert.ok(started.inputText !== null && started.inputText.length > 0, name)
     assert.equal(started.outputText, null, name)
+    assert.equal(started.summaryText, args.description, name)
 
     const ok = api.sqlToolviewModel(resultBlock(name, args, 'done\nreason: test'), spec, tZh)
     assert.equal(ok.state, 'ok', name)
     assert.equal(ok.running, false, name)
     assert.equal(ok.expandable, true, name)
     assert.equal(ok.outputText, 'done', name)
+    assert.equal(ok.summaryText, args.description, name)
     assert.equal(ok.title, spec.name === name ? api.TOOLVIEW_ZH['tv.title.' + name] : ok.title)
     assert.equal(api.sqlToolviewModel(resultBlock(name, args, 'done'), spec, tEn).title, api.TOOLVIEW_EN['tv.title.' + name], name)
 
@@ -323,7 +326,9 @@ test('every tool renders a model in preparing, start, result, error and stopped 
       tZh
     )
     assert.equal(error.state, 'error', name)
-    assert.equal(error.summaryText, 'Error: relation "nope" does not exist', name)
+    // The row still reads as the operation description; failure is carried by
+    // the row state/color and the full error text stays in the expanded output.
+    assert.equal(error.summaryText, args.description, name)
     assert.ok(error.outputText.includes('at parser'), name)
 
     const stopped = api.sqlToolviewModel(
@@ -332,6 +337,7 @@ test('every tool renders a model in preparing, start, result, error and stopped 
       tZh
     )
     assert.equal(stopped.state, 'stopped', name)
+    assert.equal(stopped.summaryText, args.description, name)
   }
 })
 
@@ -339,7 +345,7 @@ test('every tool renders a model in preparing, start, result, error and stopped 
 /* SQL-specific summaries and bodies                                   */
 /* ------------------------------------------------------------------ */
 
-test('sql_query shows instance + SQL and pretty-prints its rows', async () => {
+test('sql_query shows the operation description in the row and keeps SQL + rows in the body', async () => {
   const { window } = await loadClientPlugin()
   const api = window.__DSH_SQL_TOOLVIEW_TEST__
   const block = resultBlock(
@@ -350,7 +356,9 @@ test('sql_query shows instance + SQL and pretty-prints its rows', async () => {
   const model = api.sqlToolviewModel(block, api.TOOLVIEW_SPECS.sql_query, api.fallbackTv)
   assert.equal(model.title, 'SQL 查询')
   assert.equal(model.state, 'ok')
-  assert.equal(model.summaryText, 'sql-2 · select id, name from users where id = ?')
+  assert.equal(model.summaryText, 'read user 7')
+  assert.equal(model.summaryText.includes('select'), false)
+  assert.equal(model.summaryText.includes('sql-2'), false)
   assert.equal(model.expandable, true)
   assert.equal(model.inputLabelKey, 'tv.sql')
   assert.ok(model.inputText.includes('select id, name from users where id = ?'))
@@ -361,33 +369,35 @@ test('sql_query shows instance + SQL and pretty-prints its rows', async () => {
   assert.equal(model.outputText.includes('reason:'), false)
 })
 
-test('sql_exec uses its SQL as the input and marks errors red', async () => {
+test('sql_exec uses its SQL as the input and keeps the description as the summary even on failure', async () => {
   const { window } = await loadClientPlugin()
   const api = window.__DSH_SQL_TOOLVIEW_TEST__
-  const started = api.sqlToolviewModel(
-    startBlock('sql_exec', { instance: 'sql-1', sql: 'delete from nope where id = 1' }),
-    api.TOOLVIEW_SPECS.sql_exec,
-    api.fallbackTv
-  )
-  assert.equal(started.summaryText, 'sql-1 · delete from nope where id = 1')
+  const args = { instance: 'sql-1', sql: 'delete from nope where id = 1', description: 'clean up the stale test row' }
+  const started = api.sqlToolviewModel(startBlock('sql_exec', args), api.TOOLVIEW_SPECS.sql_exec, api.fallbackTv)
+  assert.equal(started.summaryText, 'clean up the stale test row')
+  assert.equal(started.summaryText.includes('delete from'), false)
   assert.equal(started.inputLabelKey, 'tv.sql')
 
   const errorBlock = resultBlock(
     'sql_exec',
-    { instance: 'sql-1', sql: 'delete from nope where id = 1' },
+    args,
     'Error: no such table: nope\n    at Database.prepare',
     { isError: true }
   )
   const failed = api.sqlToolviewModel(errorBlock, api.TOOLVIEW_SPECS.sql_exec, api.fallbackTv)
   assert.equal(failed.state, 'error')
-  assert.equal(failed.summaryText, 'Error: no such table: nope')
+  assert.equal(failed.summaryText, 'clean up the stale test row')
   assert.equal(failed.outputText, 'Error: no such table: nope\n    at Database.prepare')
 })
 
-test('tool-specific summaries describe instance, operation and target', async () => {
+test('without a description, summaries fall back to instance, operation and target', async () => {
   const { window } = await loadClientPlugin()
   const api = window.__DSH_SQL_TOOLVIEW_TEST__
   const model = (name, args, block) => api.sqlToolviewModel(block ?? startBlock(name, args), api.TOOLVIEW_SPECS[name], api.fallbackTv).summaryText
+  const bare = (args) => {
+    const { description: _ignored, ...rest } = args
+    return rest
+  }
 
   assert.equal(model('sql_lifespan_control', { op: 'open', driver: 'sqlite', file: 'app.db' }), 'open · sqlite · app.db')
   assert.equal(
@@ -403,22 +413,32 @@ test('tool-specific summaries describe instance, operation and target', async ()
   assert.equal(model('sql_schema', { instance: 'sql-2' }), 'sql-2 · 全部表')
   assert.equal(model('sql_schema', { instance: 'sql-2', table: 'app_*' }), 'sql-2 · app_*')
   assert.equal(model('sql_admin', { instance: 'sql-2', op: 'analyze', table: 'items' }), 'sql-2 · analyze · items')
-  assert.equal(model('sql_script', SAMPLE_ARGS.sql_script), 'sql-2 · import · items.csv → items')
-  assert.equal(model('sql_trigger', SAMPLE_ARGS.sql_trigger), 'sql-2 · create · items_ai · on items')
+  assert.equal(model('sql_script', bare(SAMPLE_ARGS.sql_script)), 'sql-2 · import · items.csv → items')
+  assert.equal(model('sql_trigger', bare(SAMPLE_ARGS.sql_trigger)), 'sql-2 · create · items_ai · on items')
   assert.equal(model('sql_activity', { instance: 'sql-2', op: 'kill', id: 42, terminate: true }), 'sql-2 · kill · #42 · terminate')
   assert.equal(model('sql_transaction', { instance: 'sql-2', op: 'savepoint', name: 'sp1' }), 'sql-2 · savepoint · sp1')
-  assert.equal(model('sql_table', SAMPLE_ARGS.sql_table), 'sql-2 · create · items')
+  assert.equal(model('sql_table', bare(SAMPLE_ARGS.sql_table)), 'sql-2 · create · items')
   assert.equal(model('sql_routine', { instance: 'sql-2', op: 'create', name: 'add', arguments: 'a integer, b integer' }), 'sql-2 · create · add · (a integer, b integer)')
   assert.equal(model('sql_status', {}, resultBlock('sql_status', {}, '2 open instance(s)\n...')), '2 open instance(s)')
+
+  // A legacy error without a description still gets a readable red summary.
+  const noDescriptionError = api.sqlToolviewModel(
+    resultBlock('sql_exec', { instance: 'sql-1', sql: 'delete from nope' }, 'Error: no such table: nope\n    at Database.prepare', { isError: true }),
+    api.TOOLVIEW_SPECS.sql_exec,
+    api.fallbackTv
+  )
+  assert.equal(noDescriptionError.state, 'error')
+  assert.equal(noDescriptionError.summaryText, 'Error: no such table: nope')
 })
 
-test('raw operations expose their SQL and show it as the SQL section', async () => {
+test('raw operations show the description in the row and their SQL in the expanded SQL section', async () => {
   const { window } = await loadClientPlugin()
   const api = window.__DSH_SQL_TOOLVIEW_TEST__
   for (const name of ['sql_table', 'sql_trigger', 'sql_routine']) {
-    const args = { instance: 'sql-1', op: 'raw', sql: 'create table raw_t (n integer)' }
+    const args = { instance: 'sql-1', op: 'raw', sql: 'create table raw_t (n integer)', description: 'add the raw audit table' }
     const model = api.sqlToolviewModel(startBlock(name, args), api.TOOLVIEW_SPECS[name], api.fallbackTv)
-    assert.equal(model.summaryText, 'sql-1 · raw · create table raw_t (n integer)', name)
+    assert.equal(model.summaryText, 'add the raw audit table', name)
+    assert.equal(model.summaryText.includes('create table'), false, name)
     assert.equal(model.inputLabelKey, 'tv.sql', name)
     assert.equal(model.inputText, 'create table raw_t (n integer)', name)
   }
@@ -487,7 +507,9 @@ test('rendered ToolView uses the official DisclosureRow/InspectButton and expand
   const collapsed = expand(view(collapsedProps))
   const collapsedText = textOf(collapsed)
   assert.ok(collapsedText.includes('SQL 查询'))
-  assert.ok(collapsedText.includes('select id, name from users'))
+  // Collapsed: the operation description, never the SQL or the result.
+  assert.ok(collapsedText.includes('list users'))
+  assert.equal(collapsedText.includes('select id, name from users'), false)
   assert.equal(collapsedText.includes('"name": "Ada"'), false)
   assert.equal(collapsedText.includes('sql-tv-row'), false) // class names live in props, not text
   const row = findAll(collapsed, (node) => node.props['data-disclosure-row'] === 'true')
@@ -513,22 +535,28 @@ test('rendered ToolView uses the official DisclosureRow/InspectButton and expand
   assert.equal(textOf([inspectButton[0]]), '检查')
 })
 
-test('an error result renders its first line as the red summary and keeps the full output', async () => {
+test('an error result keeps the operation description as the red summary and shows the full error once expanded', async () => {
   const { plugin } = await loadClientPlugin({ primitives: true })
   const { registrations } = applyWithRecordedSlots(plugin)
   const view = registrations.find((entry) => entry.spec.name === 'tool.call.toolview' && entry.spec.key === 'sql_exec').component
   const block = resultBlock(
     'sql_exec',
-    { instance: 'sql-1', sql: 'delete from nope' },
+    { instance: 'sql-1', sql: 'delete from nope', description: 'delete the stale rows' },
     'Error: no such table: nope\n    at Database.prepare',
     { isError: true }
   )
   const tree = expand(view({ toolName: 'sql_exec', block, useDisclosure: () => ({ expanded: true, toggle() {} }) }))
   const text = textOf(tree)
+  assert.ok(text.includes('delete the stale rows'))
   assert.ok(text.includes('Error: no such table: nope'))
   assert.ok(text.includes('at Database.prepare'))
   const root = findAll(tree, (node) => node.props['data-tool'] === 'sql_exec' && node.props['data-state'] === 'error')
   assert.equal(root.length, 1)
+  // The collapsed summary is still the description, colored as an error.
+  const summary = findAll(tree, (node) => typeof node.props['className'] === 'string' && node.props['className'].includes('sql-tv-summary'))
+  assert.equal(summary.length, 1)
+  assert.equal(textOf([summary[0]]), 'delete the stale rows')
+  assert.ok(summary[0].props['className'].includes('sql-tv-error'))
   // The output text carries data-error so the card uses the error color.
   const errorText = findAll(tree, (node) => node.props['data-error'] === true)
   assert.equal(errorText.length, 1)
@@ -540,12 +568,13 @@ test('without the primitives package the view falls back to a plain title + summ
   const view = registrations.find((entry) => entry.spec.name === 'tool.call.toolview' && entry.spec.key === 'sql_schema').component
   const tree = expand(view({
     toolName: 'sql_schema',
-    block: startBlock('sql_schema', { instance: 'sql-2', table: 'app_*' }),
+    block: startBlock('sql_schema', { instance: 'sql-2', table: 'app_*', description: 'inspect the app tables' }),
     useDisclosure: () => ({ expanded: true, toggle() {} })
   }))
   const text = textOf(tree)
   assert.ok(text.includes('表结构'))
-  assert.ok(text.includes('sql-2 · app_*'))
+  assert.ok(text.includes('inspect the app tables'))
+  assert.equal(text.includes('app_*'), false)
   const root = findAll(tree, (node) => node.props['class'] === undefined && node.props['className'] === 'sql-tv-root')
   assert.equal(root.length, 1)
   assert.equal(findAll(tree, (node) => node.props['data-disclosure-row'] === 'true').length, 0)
@@ -563,12 +592,13 @@ test('DSH 0.4 layout: the empty Host root is skipped and ./client supplies the T
   const view = registrations.find((entry) => entry.spec.name === 'tool.call.toolview' && entry.spec.key === 'sql_query').component
   const block = resultBlock(
     'sql_query',
-    { instance: 'sql-2', sql: 'select id, name from users' },
+    { instance: 'sql-2', sql: 'select id, name from users', description: 'list users' },
     'sql-2 [postgresql] db: 1 row(s)\ncolumns: id, name\n[{"id":7,"name":"Ada"}]\nreason: list users'
   )
   const tree = expand(view({ toolName: 'sql_query', block, useDisclosure: () => ({ expanded: true, toggle() {} }) }))
   const text = textOf(tree)
   assert.ok(text.includes('SQL 查询'))
+  assert.ok(text.includes('list users'))
   assert.ok(text.includes('"name": "Ada"'))
   assert.equal(findAll(tree, (node) => node.props['data-disclosure-row'] === 'true').length, 1)
   assert.ok(findAll(tree, (node) => node.props['data-stub-icon'] === 'true').length >= 1)

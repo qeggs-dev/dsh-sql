@@ -1018,8 +1018,14 @@ window.__ModuleLoader__.load({
       } catch {
         summary = ''
       }
+      // The transcript row shows the caller's operation description (the
+      // required `description` argument), not the statement or operation
+      // payload; SQL and args stay in the expanded input section. Calls
+      // without a description (older history or partial args) keep the
+      // contextual fallback below.
+      const described = typeof args.description === 'string' ? args.description.replace(/\s+/g, ' ').trim() : ''
       const errorSummary = state === 'error' ? tvFirstLine(rawOutput) : ''
-      let summaryText = errorSummary || tvShort(String(summary).trim(), 180)
+      let summaryText = described !== '' ? described : errorSummary || tvShort(String(summary).trim(), 180)
       if (summaryText === '') summaryText = state === 'preparing' ? tr('tv.preparing') : title
 
       let inputText = null
